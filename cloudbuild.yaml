@@ -35,7 +35,7 @@ substitutions:
   #   R2_SECRET_ACCESS_KEY=govdex-r2-secret-access-key:latest
   #   R2_BUCKET=govdex-r2-bucket:latest
   _SECRETS: >-
-    DATABASE_URL=DATABASE_URL:latest,FIREBASE_ADMIN_PROJECT_ID=govdex-firebase-admin-project-id:latest,FIREBASE_ADMIN_CLIENT_EMAIL=govdex-firebase-admin-client-email:latest,FIREBASE_ADMIN_PRIVATE_KEY=govdex-firebase-admin-private-key:latest
+    DATABASE_URL=DATABASE_URL:latest,FIREBASE_ADMIN_PROJECT_ID=FIREBASE_ADMIN_PROJECT_ID:latest,FIREBASE_ADMIN_CLIENT_EMAIL=FIREBASE_ADMIN_CLIENT_EMAIL:latest,FIREBASE_ADMIN_PRIVATE_KEY=FIREBASE_ADMIN_PRIVATE_KEY:latest
 
 options:
   logging: CLOUD_LOGGING_ONLY
