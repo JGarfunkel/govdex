@@ -2,6 +2,7 @@
 
 import type { SourceLink } from "../lib/geoTypes";
 import { useAuth } from "./AuthProvider";
+import { useCanEdit } from "./JurisdictionEditContext";
 import { govdexFetchJson } from "../lib/api";
 import { EditableGlyph } from "./EditableGlyph";
 
@@ -25,7 +26,8 @@ export function SourceGlyph({
   jurisdictionId?: string;
   editColumn?: "legislative_districts_url";
 }) {
-  const { idToken, canEdit } = useAuth();
+  const { idToken } = useAuth();
+  const canEdit = useCanEdit();
   const editable = canEdit && Boolean(editColumn) && Boolean(jurisdictionId);
   if (!source && !editable) return null;
 

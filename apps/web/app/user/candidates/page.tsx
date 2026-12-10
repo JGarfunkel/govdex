@@ -153,7 +153,7 @@ export default function ScribeCandidatesPage() {
 
   return (
     <main>
-      <p><a href="/scribe">&larr; Queue</a></p>
+      <p><a href="/user">&larr; Your profile</a></p>
       <h1>Spider candidates</h1>
       <CrawlJobs />
       {error && <p className="warning">{error}</p>}

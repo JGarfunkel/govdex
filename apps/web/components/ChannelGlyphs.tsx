@@ -2,6 +2,7 @@
 
 import type { ChannelInfo, EditTarget } from "../lib/geoTypes";
 import { useAuth } from "./AuthProvider";
+import { useCanEdit } from "./JurisdictionEditContext";
 import { govdexFetchJson } from "../lib/api";
 import { EditableGlyph, type GlyphEdit } from "./EditableGlyph";
 
@@ -66,7 +67,8 @@ export function ChannelGlyphs({
   // governments (state/county/municipality) are unlikely to have them.
   hideCommunity?: boolean;
 }) {
-  const { idToken, canEdit } = useAuth();
+  const { idToken } = useAuth();
+  const canEdit = useCanEdit();
   const editableBodyOnly = canEdit && editTarget?.table === "bodies";
 
   async function proposeField(table: "bodies", column: "email", newValue: string | null) {

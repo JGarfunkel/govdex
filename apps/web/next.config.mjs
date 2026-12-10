@@ -14,6 +14,10 @@ dotenv.config({ path: path.resolve(__dirname, "../../.env") });
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   transpilePackages: ["@govdex/shared"],
+  // /scribe was renamed /user; keep old bookmarks working.
+  async redirects() {
+    return [{ source: "/scribe/:path*", destination: "/user/:path*", permanent: true }];
+  },
 };
 
 export default nextConfig;

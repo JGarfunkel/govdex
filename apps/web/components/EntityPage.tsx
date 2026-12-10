@@ -8,6 +8,8 @@ import { HeaderWebsite } from "./HeaderWebsite";
 import { SpiderCandidates } from "./SpiderCandidates";
 import { Friction } from "./Friction";
 import { AdoptionsCard } from "./AdoptionsCard";
+import { JurisdictionEditors } from "./JurisdictionEditors";
+import { JurisdictionEditProvider } from "./JurisdictionEditContext";
 import type { GeoPayload } from "../lib/geoTypes";
 
 interface Crumb {
@@ -54,6 +56,7 @@ export function EntityPage({
   const allBodies = [...chiefExecutive, ...governingBody, ...committees, ...advisoryBoards].map((b) => ({ id: b.id, name: b.name }));
 
   return (
+    <JurisdictionEditProvider jurisdictionId={jurisdiction.id}>
     <main>
       <header className="entity-header">
         <nav className="breadcrumb">
@@ -90,6 +93,8 @@ export function EntityPage({
           </p>
         )}
       </header>
+
+      <JurisdictionEditors jurisdictionId={jurisdiction.id} />
 
       <SpiderCandidates jurisdictionId={jurisdiction.id} bodies={allBodies} />
 
@@ -278,5 +283,6 @@ export function EntityPage({
         <Friction jurisdictionId={jurisdiction.id} frictions={frictions} />
       </AccordionSection>
     </main>
+    </JurisdictionEditProvider>
   );
 }

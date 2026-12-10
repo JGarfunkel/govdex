@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { ChannelKind } from "@govdex/shared";
 import { useAuth } from "./AuthProvider";
+import { useCanEdit } from "./JurisdictionEditContext";
 import { govdexFetchJson } from "../lib/api";
 import { JurisdictionPicker, type JurisdictionResult } from "./JurisdictionPicker";
 import { ProductPicker, type ProductResult } from "./ProductPicker";
@@ -127,13 +128,14 @@ const GROUP_ORDER: { type: LinkType; label: string }[] = [
 // Shows this jurisdiction's still-unreviewed spider finds (candidate_links,
 // status='new') right where a scribe just triggered the crawl — via
 // HeaderWebsite's website edit or "Unearth" — instead of only in the
-// separate /scribe/candidates global triage queue. A promote here is the
+// separate /user/candidates global triage queue. A promote here is the
 // same permission-checked POST /candidates/:id/promote that queue uses; the
 // spider still only proposes, this just puts the proposal in front of the
 // person who asked for it, with its own guesses pre-filled as the default.
 export function SpiderCandidates({ jurisdictionId, bodies }: { jurisdictionId: string; bodies: { id: string; name: string }[] }) {
   const router = useRouter();
-  const { idToken, canEdit } = useAuth();
+  const { idToken } = useAuth();
+  const canEdit = useCanEdit();
   const [candidates, setCandidates] = useState<Candidate[] | null>(null);
   const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [functions, setFunctions] = useState<FunctionOption[]>([]);

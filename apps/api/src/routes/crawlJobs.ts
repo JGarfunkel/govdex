@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { getPool } from "../db";
 import { authMiddleware } from "../auth";
+import { canEditField } from "../permissions";
 
 export const crawlJobsRouter = Router();
 
@@ -34,6 +35,13 @@ crawlJobsRouter.post("/crawl-jobs", authMiddleware, async (req, res) => {
   const bodyId = typeof req.body.bodyId === "string" ? req.body.bodyId : null;
   if (!jurisdictionId) {
     res.status(400).json({ message: "jurisdictionId is required" });
+    return;
+  }
+  // Scope gate: same rule as any other scribe write (DB-owned, downward-only
+  // from the user's assigned jurisdictions). A viewer, or a scribe outside
+  // their assigned tree, gets 403 before anything is deleted or queued.
+  if (!(await canEditField(req.govdexUser!.id, "crawl_jobs", null, jurisdictionId))) {
+    res.status(403).json({ message: "You don't have permission to crawl for this jurisdiction" });
     return;
   }
   const pool = getPool();

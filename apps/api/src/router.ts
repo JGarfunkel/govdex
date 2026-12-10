@@ -14,6 +14,7 @@ import { productFunctionsRouter } from "./routes/productFunctions";
 import { geoRouter } from "./routes/geo";
 import { frictionRouter } from "./routes/friction";
 import { confRouter } from "./routes/conf";
+import { adminUsersRouter } from "./routes/adminUsers";
 
 // Assembles the GovDex API surface. Mounted at /api/stack by server/routes.ts,
 // sharing the root Express process/port with everything else in this repo
@@ -61,6 +62,7 @@ export function createGovdexRouter(): Router {
   router.use(geoRouter);
   router.use(frictionRouter);
   router.use(confRouter);
+  router.use(adminUsersRouter);
   forwardAsyncErrors(router.stack as unknown as Layer[]);
   router.use((err: Error, req: Request, res: Response, _next: NextFunction) => {
     console.error(`[api] ${req.method} ${req.originalUrl} failed:`, err.message);

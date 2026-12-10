@@ -39,7 +39,7 @@ export default function ScribeBodyPage({ params }: { params: Promise<{ id: strin
 
   return (
     <main>
-      <p><a href={`/scribe/jurisdictions/${data.jurisdiction_id}`}>&larr; {data.jurisdiction_name}</a></p>
+      <p><a href={`/user/jurisdictions/${data.jurisdiction_id}`}>&larr; {data.jurisdiction_name}</a></p>
       <h1>{data.name}</h1>
 
       <h2>Recorded channels</h2>

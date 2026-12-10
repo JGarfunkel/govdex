@@ -2,6 +2,7 @@
 
 import type { EditTarget } from "../lib/geoTypes";
 import { useAuth } from "./AuthProvider";
+import { useCanEdit } from "./JurisdictionEditContext";
 import { govdexFetchJson } from "../lib/api";
 import { EditableGlyph, type GlyphEdit } from "./EditableGlyph";
 
@@ -64,7 +65,8 @@ export function ResourceGlyphs({
   // bodies/jurisdictions split.
   editTarget?: EditTarget;
 }) {
-  const { idToken, canEdit } = useAuth();
+  const { idToken } = useAuth();
+  const canEdit = useCanEdit();
   const editableWebsite = canEdit && Boolean(editTarget);
   const editableBodyOnly = canEdit && editTarget?.table === "bodies";
 

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "./AuthProvider";
+import { useCanEdit } from "./JurisdictionEditContext";
 import { govdexFetchJson } from "../lib/api";
 import type { FrictionInfo } from "../lib/geoTypes";
 
@@ -33,7 +34,8 @@ const TYPE_LABELS: Record<string, string> = {
 // also file a new friction directly for a judgment call the spider can't make.
 export function Friction({ jurisdictionId, frictions }: { jurisdictionId: string; frictions: FrictionInfo[] }) {
   const router = useRouter();
-  const { idToken, canEdit } = useAuth();
+  const { idToken } = useAuth();
+  const canEdit = useCanEdit();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showReportForm, setShowReportForm] = useState(false);

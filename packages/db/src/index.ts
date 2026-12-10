@@ -1,1 +1,1 @@
-export { getPool, checkDb } from "./pool";
+export { getPool, checkDb, isLocalDatabase } from "./pool";

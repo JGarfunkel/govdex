@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "./AuthProvider";
+import { useCanEdit } from "./JurisdictionEditContext";
 import { govdexFetchJson } from "../lib/api";
 import { EditableGlyph, type GlyphEdit } from "./EditableGlyph";
 
@@ -57,7 +58,8 @@ export function HeaderWebsite({
   hasActiveGovernment?: boolean;
 }) {
   const router = useRouter();
-  const { idToken, canEdit } = useAuth();
+  const { idToken } = useAuth();
+  const canEdit = useCanEdit();
   const [unearthing, setUnearthing] = useState(false);
   const [unearthStatus, setUnearthStatus] = useState<string | null>(null);
 

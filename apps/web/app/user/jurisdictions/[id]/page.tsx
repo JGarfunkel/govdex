@@ -26,11 +26,11 @@ export default function ScribeJurisdictionPage({ params }: { params: Promise<{ i
 
   return (
     <main>
-      <p><a href="/scribe">&larr; Queue</a></p>
+      <p><a href="/user">&larr; Queue</a></p>
       <h1>{data.name}</h1>
       <ul>
         {data.bodies.map((b) => (
-          <li key={b.id}><a href={`/scribe/bodies/${b.id}`}>{b.name}</a></li>
+          <li key={b.id}><a href={`/user/bodies/${b.id}`}>{b.name}</a></li>
         ))}
       </ul>
     </main>

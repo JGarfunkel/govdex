@@ -17,11 +17,11 @@ const US_STATE_CODES = new Set([
 ]);
 
 // GovDex routes that aren't scoped under a state code: the home page (US
-// map), auth, the scribe editing console, address resolution, the /about
+// map), auth, the user profile/console (/user; /scribe only redirects there), the admin pages, address resolution, the /about
 // static documents (apps/web/content), and the
 // stable UUID-permalink fallback for entities without a slug yet (see
 // EntityList.tsx).
-const GOVDEX_UNSCOPED_PATH = /^\/(?:login|resolve|scribe|about|revalidate)(?:\/.*)?$/;
+const GOVDEX_UNSCOPED_PATH = /^\/(?:login|resolve|user|admin|scribe|about|revalidate)(?:\/.*)?$/;
 const GOVDEX_ID_PERMALINK = /^\/(?:jurisdictions|bodies)\/[^/]+$/;
 
 function isGovdexPath(pathname: string): boolean {

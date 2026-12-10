@@ -22,23 +22,20 @@ substitutions:
   _REPO: govdex
   _SERVICE: govdex-web
   # Firebase web config: public by design, inlined into the client bundle.
-  _NEXT_PUBLIC_FIREBASE_API_KEY: ""
-  _NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ""
-  _NEXT_PUBLIC_FIREBASE_PROJECT_ID: ""
-  _NEXT_PUBLIC_FIREBASE_APP_ID: ""
+  _NEXT_PUBLIC_FIREBASE_API_KEY: "AIzaSyDgsiaQ4I_xKMjn12JR21M2UxiqSJQarnw"
+  _NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: "govdex-prod.firebaseapp.com"
+  _NEXT_PUBLIC_FIREBASE_PROJECT_ID: "govdex-prod"
+  _NEXT_PUBLIC_FIREBASE_APP_ID: "1:731013290571:web:120e55a8f68d9d2c018bce"
   # Runtime secrets mounted as env vars: ENV=secret:version, comma-separated.
   # Keep comments OUTSIDE the block scalar below: indented `#` lines inside a
   # `>-` block are part of the string, not comments, and corrupt the flag.
   # Not yet enabled (append each with a leading comma to the value below):
-  #   FIREBASE_ADMIN_PROJECT_ID=govdex-firebase-admin-project-id:latest
-  #   FIREBASE_ADMIN_CLIENT_EMAIL=govdex-firebase-admin-client-email:latest
-  #   FIREBASE_ADMIN_PRIVATE_KEY=govdex-firebase-admin-private-key:latest
   #   R2_ACCOUNT_ID=govdex-r2-account-id:latest
   #   R2_ACCESS_KEY_ID=govdex-r2-access-key-id:latest
   #   R2_SECRET_ACCESS_KEY=govdex-r2-secret-access-key:latest
   #   R2_BUCKET=govdex-r2-bucket:latest
   _SECRETS: >-
-    DATABASE_URL=DATABASE_URL:latest
+    DATABASE_URL=DATABASE_URL:latest,FIREBASE_ADMIN_PROJECT_ID=govdex-firebase-admin-project-id:latest,FIREBASE_ADMIN_CLIENT_EMAIL=govdex-firebase-admin-client-email:latest,FIREBASE_ADMIN_PRIVATE_KEY=govdex-firebase-admin-private-key:latest
 
 options:
   logging: CLOUD_LOGGING_ONLY
@@ -52,10 +49,10 @@ steps:
     env: ["DOCKER_BUILDKIT=1"]
     args:
       - build
-      # - --build-arg=NEXT_PUBLIC_FIREBASE_API_KEY=${_NEXT_PUBLIC_FIREBASE_API_KEY}
-      # - --build-arg=NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=${_NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN}
-      # - --build-arg=NEXT_PUBLIC_FIREBASE_PROJECT_ID=${_NEXT_PUBLIC_FIREBASE_PROJECT_ID}
-      # - --build-arg=NEXT_PUBLIC_FIREBASE_APP_ID=${_NEXT_PUBLIC_FIREBASE_APP_ID}
+      - --build-arg=NEXT_PUBLIC_FIREBASE_API_KEY=${_NEXT_PUBLIC_FIREBASE_API_KEY}
+      - --build-arg=NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=${_NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN}
+      - --build-arg=NEXT_PUBLIC_FIREBASE_PROJECT_ID=${_NEXT_PUBLIC_FIREBASE_PROJECT_ID}
+      - --build-arg=NEXT_PUBLIC_FIREBASE_APP_ID=${_NEXT_PUBLIC_FIREBASE_APP_ID}
       - -t
       - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:$BUILD_ID
       - -t

@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { getPool } from "../db";
 import { authMiddleware } from "../auth";
+import { userEditTier } from "../permissions";
 
 export const jurisdictionsRouter = Router();
 
@@ -50,11 +51,29 @@ jurisdictionsRouter.get("/jurisdictions", authMiddleware, async (req, res) => {
        join type_concepts tc on tc.id = j.concept_id
       where ${NORMALIZED_NAME_SQL} like '%' || $1 || '%'
         and ($2::text is null or tc.level = $2)
-      order by j.name
+      order by (${NORMALIZED_NAME_SQL} = $1) desc,
+               (${NORMALIZED_NAME_SQL} like $1 || '%') desc,
+               array_position(array['state','regional','county','municipal','sub_municipal','special_district'], tc.level),
+               j.name
       limit 20`,
     [normalizeName(q), level],
   );
   res.json({ jurisdictions: rows.map((r) => ({ ...r, name: displayName(r.name) })) });
+});
+
+// GET /jurisdictions/:id/can-edit — whether the signed-in user may edit
+// anything anchored to this jurisdiction, and at what tier. Just reads
+// user_edit_tier (the DB owns the scope rule); the web app uses it to decide
+// whether to show edit affordances. Field-level strictness (e.g. lead-only
+// columns) is still enforced by /propose and the trigger backstop.
+jurisdictionsRouter.get("/jurisdictions/:id/can-edit", authMiddleware, async (req, res) => {
+  const id = String(req.params.id);
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+    res.status(404).json({ message: "Jurisdiction not found" });
+    return;
+  }
+  const tier = await userEditTier(req.govdexUser!.id, id);
+  res.json({ canEdit: tier !== null, tier });
 });
 
 jurisdictionsRouter.get("/jurisdictions/:id", async (req, res) => {

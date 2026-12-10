@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { aboutDocs, readDocumentHtml } from "../lib/documents";
+import { AuthNav } from "./AuthNav";
 import { LegendToggle } from "./LegendToggle";
 import { SiteMenu } from "./SiteMenu";
 
@@ -18,6 +19,7 @@ export async function SiteHeader() {
       <nav className="site-header-nav">
         <LegendToggle html={legendHtml} />
         <SiteMenu label="About" items={aboutItems} />
+        <AuthNav />
       </nav>
     </header>
   );

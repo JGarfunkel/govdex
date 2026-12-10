@@ -43,7 +43,7 @@ export default function ScribeRevisionsPage() {
 
   return (
     <main>
-      <p><a href="/scribe">&larr; Queue</a></p>
+      <p><a href="/user">&larr; Your profile</a></p>
       <h1>Revisions to accept</h1>
       {error && <p className="warning">{error}</p>}
       {!revisions && <p>Loading…</p>}

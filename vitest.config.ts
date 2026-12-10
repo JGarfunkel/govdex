@@ -1,10 +1,11 @@
 import { defineConfig } from "vitest/config";
 
-// Pure-function unit tests only (spider link-classification heuristics) —
-// plain Node environment, no DOM, no DB.
+// Plain Node environment, no DOM. Unit tests mock Firebase and the pool;
+// apps/api/**/*.integration.test.ts talk to the local Postgres and skip
+// themselves when DATABASE_URL isn't a localhost database.
 export default defineConfig({
   test: {
-    include: ["ingestion/**/*.test.ts"],
+    include: ["ingestion/**/*.test.ts", "apps/api/**/*.test.ts"],
     passWithNoTests: true,
   },
 });

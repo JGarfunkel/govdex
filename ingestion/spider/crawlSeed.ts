@@ -639,7 +639,10 @@ export async function crawlSeed(
       // $HOST/calendar/ index before it's stored — see canonicalizeCalendarLink.
       const targetUrl = isCalendar ? canonicalizeCalendarLink(hit.url) : hit.url;
 
-      const guessedBodyName = boardGuess?.kind === "committee" ? boardGuess.name : agendaMatch?.bodyName ?? null;
+      // A department/agency is a body too (category 'department'/'agency'), so
+      // it flows through the same 'board' candidate path as a committee.
+      const guessedBodyName =
+        boardGuess?.kind === "committee" || boardGuess?.kind === "department" ? boardGuess.name : agendaMatch?.bodyName ?? null;
       const guessedJurisdictionName = boardGuess?.kind === "district" ? boardGuess.name : null;
       if (page.isBoardsHub && boardGuess && guessedBodyName && hit.inNav) navOnlyBoardNames.push(guessedBodyName);
       const linkType: CandidateRow["linkType"] = kind

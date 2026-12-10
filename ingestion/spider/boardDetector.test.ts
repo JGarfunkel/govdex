@@ -183,3 +183,57 @@ describe("guessBoard — index/hub shape", () => {
     expect(guessBoard("Planning Board")).toEqual({ name: "Planning Board", kind: "committee" });
   });
 });
+
+describe("guessBoard — department/agency shape", () => {
+  it("recognizes names ending in a department word", () => {
+    expect(guessBoard("Highway Department")).toEqual({ name: "Highway Department", kind: "department" });
+    expect(guessBoard("Assessor's Office")).toEqual({ name: "Assessor's Office", kind: "department" });
+    expect(guessBoard("Recreation Dept.")).toEqual({ name: "Recreation Dept.", kind: "department" });
+  });
+
+  it("recognizes 'Department of X' names", () => {
+    expect(guessBoard("Department of Public Works")).toEqual({ name: "Department of Public Works", kind: "department" });
+    expect(guessBoard("Office of Emergency Management")).toEqual({
+      name: "Office of Emergency Management",
+      kind: "department",
+    });
+  });
+
+  it("strips the jurisdiction's own name off 'Department of X'", () => {
+    expect(guessBoard("Bedford Department of Public Works", undefined, "Bedford")).toEqual({
+      name: "Department of Public Works",
+      kind: "department",
+    });
+  });
+
+  it("treats plural department words as an index hub", () => {
+    expect(guessBoard("Departments")).toEqual({ name: "Departments", kind: "index" });
+    expect(guessBoard("Departments & Agencies")).toEqual({ name: "Departments & Agencies", kind: "index" });
+  });
+
+  it("does not match a department word merely present", () => {
+    expect(guessBoard("Office Hours")).toBeNull();
+    expect(guessBoard("Department Directory")).toBeNull();
+  });
+
+  it("applies the same shared rejection logic as boards", () => {
+    expect(guessBoard("Contact the Highway Department")).toBeNull();
+    expect(guessBoard("Highway Department Forms")).toBeNull();
+    expect(guessBoard("Highway Department (PDF)")).toBeNull();
+    expect(guessBoard("Highway Department 3/4/2025")).toBeNull();
+    expect(guessBoard("Highway Department", "https://example.gov/docs/highway.pdf")).toBeNull();
+    expect(guessBoard("Highway Department", "https://example.gov/CivicAlerts.aspx?AID=1")).toBeNull();
+    expect(guessBoard("Highway Department", "https://example.gov/calendar/2025-03")).toBeNull();
+  });
+
+  it("excludes state agencies linked out to", () => {
+    expect(guessBoard("Department of Motor Vehicles")).toBeNull();
+  });
+
+  it("prefers the body shape when a name is both", () => {
+    expect(guessBoard("Parks Department Advisory Board")).toEqual({
+      name: "Parks Department Advisory Board",
+      kind: "committee",
+    });
+  });
+});

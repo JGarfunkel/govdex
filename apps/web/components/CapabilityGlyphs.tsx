@@ -3,6 +3,7 @@
 import { GOV_CAPABILITIES, capabilityForFunctionCode, scopeForBodyCategory } from "@govdex/shared";
 import type { AdoptionInfo } from "../lib/geoTypes";
 import { useAuth } from "./AuthProvider";
+import { useCanEdit } from "./JurisdictionEditContext";
 import { govdexFetchJson } from "../lib/api";
 import { EditableGlyph } from "./EditableGlyph";
 
@@ -13,7 +14,8 @@ import { EditableGlyph } from "./EditableGlyph";
 // committee/advisory-board lists) — deliberately absent from the
 // subdivisions chart.
 export function CapabilityGlyphs({ category, adoptions }: { category: string; adoptions: AdoptionInfo[] }) {
-  const { idToken, canEdit } = useAuth();
+  const { idToken } = useAuth();
+  const canEdit = useCanEdit();
   const scope = scopeForBodyCategory(category);
   if (!scope) return null;
 

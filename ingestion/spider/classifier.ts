@@ -36,7 +36,7 @@ export interface Classification {
 // the domain rules below would otherwise mistake them for the town's own
 // social channel — they're a page's outbound share button, not an account.
 const SHARE_WIDGET_RE =
-  /(facebook\.com\/(sharer|share)|(twitter|x)\.com\/(home\?status=|intent\/tweet|share\b)|linkedin\.com\/(shareArticle|sharing\/share-offsite)|pinterest\.com\/pin\/create|reddit\.com\/submit|api\.whatsapp\.com\/send)/i;
+  /(facebook\.com\/(sharer|share)|(twitter|x)\.com\/(home\?status=|intent\/tweet|share\b)|linkedin\.com\/(shareArticle|sharing\/share-offsite)|pinterest\.com\/pin\/create|reddit\.com\/submit|bsky\.app\/intent\/compose|api\.whatsapp\.com\/send)/i;
 
 export function classifyLink(url: string): Classification {
   if (SHARE_WIDGET_RE.test(url)) return { kind: null, platform: null };
@@ -53,9 +53,9 @@ export function classifyLink(url: string): Classification {
 
 // Platforms whose URL path carries a human-readable account handle worth
 // checking against the jurisdiction's own name — invite-link platforms
-// (discord/slack) and newsletter slugs don't have this "profile name" shape,
+// (discord/slack/email_list/forum/sms) and newsletter slugs don't have this "profile name" shape,
 // so they're left unchecked.
-const PROFILE_NAME_PLATFORMS = new Set(["facebook_page", "facebook_group", "twitter", "instagram", "youtube"]);
+const PROFILE_NAME_PLATFORMS = new Set(["facebook_page", "facebook_group", "twitter", "instagram", "youtube", "bluesky"]);
 
 // Municipal type words that legitimately appear in a town's own handle
 // alongside its name (e.g. "TownOfBedfordNY", "VillageOfScarsdale").
@@ -68,7 +68,7 @@ const REJECT_HANDLE_SUBSTRINGS = ["firedept", "police"];
 
 // Path segments that name a platform feature, not the account handle itself
 // (facebook.com/groups/NAME, youtube.com/channel/ID, ...).
-const NON_HANDLE_SEGMENTS = new Set(["groups", "channel", "c", "user", "pages"]);
+const NON_HANDLE_SEGMENTS = new Set(["groups", "channel", "c", "user", "pages", "profile"]);
 
 function splitTokens(s: string): string[] {
   return s

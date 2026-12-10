@@ -46,6 +46,24 @@ hints:
   - "Board of Appeals"
   - "Sustainable"
 
+# Words that mark an administrative unit (a department or agency, as opposed
+# to a deliberative board) — modeled as bodies under the 'department' /
+# 'agency' body_categories, so they ride the same candidate flow, `exclude`
+# list and `reject` lists (here and in detector_common.yaml) as boards.
+# Consumed by isDepartmentShaped() in boardDetector.ts: the anchor text must
+# END in one of these ("Highway Department", "Assessor's Office") or START
+# with one followed by "of" ("Department of Public Works", "Office of
+# Emergency Management") — never merely contain one, same discipline as
+# `hints` above ("Office Hours" and "Department Directory" don't match).
+# Their plurals ("Departments", "Offices") are index-shaped hub links.
+department_words:
+  - "Department"
+  - "Dept"
+  - "Agency"
+  - "Bureau"
+  - "Division"
+  - "Office"
+
 # Text that would otherwise match a hint above but is almost never worth
 # proposing as a *new* body — the jurisdiction's own already-known governing
 # body, a separate taxing jurisdiction (school district), or nav chrome.
@@ -73,4 +91,9 @@ exclude:
   # committee of whatever jurisdiction's page links to it, and now matched
   # by isBodyShaped()'s first-word check ("Committee on ...").
   - "Committee on Open Government"
+  # NYS agencies a municipal site links out to for services — real agencies,
+  # but not departments of whatever jurisdiction's page links to them.
+  - "Department of State"
+  - "Department of Motor Vehicles"
+  - "Department of Taxation and Finance"
   - "Minutes"

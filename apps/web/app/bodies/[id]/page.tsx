@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { govdexFetchJson } from "../../../lib/api";
 import { CapabilityGlyphs } from "../../../components/CapabilityGlyphs";
+import { JurisdictionEditProvider } from "../../../components/JurisdictionEditContext";
 
 interface BodyDetail {
   id: string;
@@ -30,6 +31,7 @@ export default async function BodyPage({ params }: { params: Promise<{ id: strin
   const b = await govdexFetchJson<BodyDetail>(`/bodies/${id}`);
 
   return (
+    <JurisdictionEditProvider jurisdictionId={b.jurisdiction_id}>
     <main>
       <p><a href={`/jurisdictions/${b.jurisdiction_id}`}>&larr; {b.jurisdiction_name}</a></p>
       <h1>{b.name}</h1>
@@ -65,5 +67,6 @@ export default async function BodyPage({ params }: { params: Promise<{ id: strin
         ))}
       </ul>
     </main>
+    </JurisdictionEditProvider>
   );
 }

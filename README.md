@@ -216,7 +216,7 @@ agenda/minutes page, a directory/index page, a budget page, or a civic-data
 API (`link_type`, incl. `api` → `open_data_api_url` / `legistar_api_url`). Each row carries the page it was found on, the URL it
 points to, a guessed classification, and a `status`
 (`new`/`promoted`/`rejected`/`duplicate`). A scribe reviews `new` rows in
-`apps/web/app/scribe/candidates` and promotes the ones that check out into
+`apps/web/app/user/candidates` and promotes the ones that check out into
 real `channels`/`bodies`/`jurisdictions` rows, or rejects the rest. Machine
 output is never trusted enough to write a real fact directly.
 

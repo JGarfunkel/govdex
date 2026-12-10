@@ -6,12 +6,29 @@ rules:
   - match: "facebook.com/"               # a page: public, comments on
     kind: broadcast                      # B
     platform: facebook_page
-  - match: ["discord.gg/", "slack.com/", ".slack.com"]
+  - match: ["discord.gg/", "discord.com/invite"]
     kind: community                      # C
-    platform: discord_or_slack
-  - match: ["substack.com", "mailchi.mp", "list-manage.com", "constantcontact"]
+    platform: discord
+  - match: ["slack.com/", ".slack.com"]
+    kind: community                      # C
+    platform: slack
+  - match: ["groups.google.com/g/", "groups.io/g/", "mailman/listinfo", "mailman3/", "yahoogroups.com"]
+    kind: community                      # C — email discussion list (listserv)
+    platform: email_list
+  - match: ["discourse.group", "phpbb", "vbulletin"]
+    kind: community                      # C
+    platform: forum
+  - match: ["nixle.com", "civicready.com", "everbridge.net", "alertsense.com", "rave.mobile", "ravemobilesafety.com",
+            "swift911.com", "onsolve.com", "regroup.com", "codered"]
+    kind: broadcast                      # A — enrolled; text/SMS alert vendors
+    platform: sms
+  - match: ["substack.com", "mailchi.mp", "list-manage.com", "eepurl.com", "constantcontact",
+            "public.govdelivery.com", "service.govdelivery.com", "notifyme.aspx"]
     kind: broadcast                   # A
     platform: newsletter
+  - match: "bsky.app/profile/"
+    kind: broadcast                      # B
+    platform: bluesky
   - match: ["twitter.com/", "x.com/"]
     kind: broadcast                      # B
     platform: twitter

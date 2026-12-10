@@ -550,6 +550,11 @@ a.resource-chip:hover {
   padding: 6px 8px;
   cursor: pointer;
 }
+.site-nav-link {
+  color: var(--ink);
+  text-decoration: none;
+  padding: 6px 8px;
+}
 .site-menu-list {
   position: absolute;
   right: 0;
@@ -659,4 +664,111 @@ a.resource-chip:hover {
     width: 100%;
     border-left: 0;
   }
+}
+
+/* Login page (app/login) */
+.auth-card {
+  max-width: 380px;
+  margin: 40px auto 0;
+  padding: 28px 28px 22px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06);
+}
+.auth-card h1 {
+  margin: 0 0 16px;
+  font-size: 1.4em;
+}
+.auth-hint {
+  margin: -6px 0 16px;
+  color: var(--soft);
+  font-size: 0.9em;
+}
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.auth-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.9em;
+  color: var(--soft);
+}
+.auth-form input {
+  font: inherit;
+  color: var(--ink);
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #fff;
+}
+.auth-form input:focus {
+  outline: 2px solid var(--accent-bg);
+  border-color: var(--accent);
+}
+.auth-primary,
+.auth-google {
+  font: inherit;
+  padding: 9px 12px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.auth-primary {
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+.auth-primary:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+.auth-google {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+}
+.auth-google:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.auth-primary:disabled,
+.auth-google:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0;
+  color: var(--soft);
+  font-size: 0.85em;
+}
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--line);
+}
+.auth-notice {
+  color: var(--accent);
+  font-size: 0.9em;
+}
+.auth-links {
+  margin: 18px 0 0;
+  text-align: center;
+  font-size: 0.9em;
+  color: var(--soft);
+}
+.auth-link {
+  font: inherit;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
 }

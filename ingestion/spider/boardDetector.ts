@@ -9,6 +9,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 interface BoardDetectorConfig {
   district_types: string[];
   hints: string[];
+  department_words: string[];
   exclude: string[];
   reject?: string[];
 }
@@ -99,7 +100,9 @@ export interface BoardGuess {
   // jurisdiction (the case add-body.ts's --parent is for).
   // 'index' — a directory/hub page listing multiple bodies ("Boards and
   // Commissions", "Boards & Committees"), not any one of them by name.
-  kind: "district" | "committee" | "index";
+  // 'department' — an administrative unit (Highway Department, Office of
+  // Emergency Management): promoted as a body, category 'department'/'agency'.
+  kind: "district" | "committee" | "department" | "index";
 }
 
 function words(text: string): string[] {
@@ -143,7 +146,7 @@ function stripJurisdictionPrefix(text: string, jurisdictionName?: string | null,
     const escType = type.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     prefixes.push(`${escName}\\s+${escType}`, `${escType}\\s+of\\s+${escName}`);
   }
-  const re = new RegExp(`^(?:${prefixes.join("|")})\\s+(Board\\s+of\\s+.+)$`, "i");
+  const re = new RegExp(`^(?:${prefixes.join("|")})\\s+((?:Board|Department|Office|Bureau|Division|Agency)\\s+of\\s+.+)$`, "i");
   const m = text.match(re);
   return m ? m[1] : text;
 }
@@ -179,6 +182,19 @@ function isBodyShaped(text: string, hints: string[]): boolean {
   return false;
 }
 
+// Whether anchor text is shaped like a department/agency name: ends in a
+// department word ("Highway Department", "Assessor's Office") or starts with
+// one followed by "of" ("Department of Public Works"). Checked after
+// isBodyShaped and after every shared reject/exclude rule in guessBoard, so a
+// department link is held to exactly the same rejection logic as a board.
+function isDepartmentShaped(text: string, departmentWords: string[]): boolean {
+  const w = words(stripTrailingParenthetical(text));
+  if (w.length === 0) return false;
+  const dept = new Set(departmentWords.map((d) => d.toLowerCase()));
+  if (dept.has(w[w.length - 1])) return true;
+  return w.length >= 3 && dept.has(w[0]) && w[1] === "of";
+}
+
 // Whether anchor text is a plural, hub-shaped phrase like "Boards and
 // Commissions" or "Boards & Committees" — every word in it a pluralized
 // name-word (never a single specific body's name) — rather than a name that
@@ -187,9 +203,15 @@ function isBodyShaped(text: string, hints: string[]): boolean {
 // to the singular case. This is what a jurisdiction's own "Boards and
 // Committees" nav item's anchor text usually looks like when it turns up as
 // an ordinary link in the general cascade rather than via cascade.ts's
-// dedicated BOARDS_HUB_PATTERN page-level search.
-function isIndexShaped(text: string, hints: string[]): boolean {
-  const singular = ["committee", "board", ...hints.map((h) => h.toLowerCase()).filter((h) => !h.includes(" "))];
+// dedicated BOARDS_HUB_PATTERN page-level search. Department words count too,
+// so "Departments" / "Departments & Agencies" is a hub as well.
+function isIndexShaped(text: string, hints: string[], departmentWords: string[]): boolean {
+  const singular = [
+    "committee",
+    "board",
+    ...hints.map((h) => h.toLowerCase()).filter((h) => !h.includes(" ")),
+    ...departmentWords.map((d) => d.toLowerCase()),
+  ];
   const plural = new Set(singular.map((w) => (w.endsWith("y") ? w.slice(0, -1) + "ies" : `${w}s`)));
   const parts = stripTrailingParenthetical(text)
     .toLowerCase()
@@ -247,7 +269,7 @@ export function guessBoard(
   // crawlSeed.ts from recursively fetching) one candidate per calendar entry.
   if (url && looksLikeCalendarLink(url)) return null;
   if (url && getRejectUrlRe().test(url)) return null;
-  const { hints, exclude, reject } = loadConfig();
+  const { hints, department_words: departmentWords, exclude, reject } = loadConfig();
   const lower = text.toLowerCase();
 
   if (DISTRICT_COMMISSION_RE.test(stripTrailingParenthetical(text))) {
@@ -266,6 +288,9 @@ export function guessBoard(
   if (isBodyShaped(text, hints)) {
     return NUMERIC_DATE_RE.test(text) ? null : { name: text, kind: "committee" };
   }
-  if (isIndexShaped(text, hints)) return { name: text, kind: "index" };
+  if (isDepartmentShaped(text, departmentWords)) {
+    return NUMERIC_DATE_RE.test(text) ? null : { name: text, kind: "department" };
+  }
+  if (isIndexShaped(text, hints, departmentWords)) return { name: text, kind: "index" };
   return null;
 }
