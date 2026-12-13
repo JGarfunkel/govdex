@@ -6,7 +6,6 @@ dist
 .env.*
 **/.env
 **/.env.*
-prod.env
 *.local
 *.tsbuildinfo
 logs
