@@ -156,6 +156,8 @@ async function fetchRaw(url: string, meta?: FetchMeta): Promise<{ contentType: s
     await recordRobotsFinding(parsed.origin, url, robots, meta);
     return null;
   }
+  let contentType: string;
+  let html: string;
   try {
     const res = await fetch(url, {
       headers: { "User-Agent": USER_AGENT },
@@ -171,11 +173,9 @@ async function fetchRaw(url: string, meta?: FetchMeta): Promise<{ contentType: s
       }
       return null;
     }
-    const contentType = res.headers.get("content-type") ?? "";
+    contentType = res.headers.get("content-type") ?? "";
     if (!contentType.includes("html")) return { contentType, html: null };
-    const html = await res.text();
-    await savePage(url, html, { ...meta, contentType });
-    return { contentType, html };
+    html = await res.text();
   } catch (err) {
     console.warn(
       `  fetch failed for ${url}: ${err instanceof Error ? err.message : err} — skipping ${parsed.origin} for ${HOST_BACKOFF_MS / 60_000} min`,
@@ -183,6 +183,11 @@ async function fetchRaw(url: string, meta?: FetchMeta): Promise<{ contentType: s
     unreachableUntil.set(parsed.origin, Date.now() + HOST_BACKOFF_MS);
     return null;
   }
+  // Outside the try on purpose: in prod an R2 upload failure throws (see
+  // @govdex/storage isR2Required) and must fail the job, not be misread as
+  // "this host is unreachable" and back the site off.
+  await savePage(url, html, { ...meta, contentType });
+  return { contentType, html };
 }
 
 export async function politeFetch(url: string, meta?: FetchMeta): Promise<string | null> {

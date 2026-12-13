@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRefreshAfterEdit } from "./useRefreshAfterEdit";
 import { useAuth } from "./AuthProvider";
 import { useCanEdit } from "./JurisdictionEditContext";
 import { govdexFetchJson } from "../lib/api";
@@ -57,7 +57,7 @@ export function HeaderWebsite({
   calendarUrl?: string | null;
   hasActiveGovernment?: boolean;
 }) {
-  const router = useRouter();
+  const refreshAfterEdit = useRefreshAfterEdit();
   const { idToken } = useAuth();
   const canEdit = useCanEdit();
   const [unearthing, setUnearthing] = useState(false);
@@ -86,7 +86,7 @@ export function HeaderWebsite({
         body: JSON.stringify({ jurisdictionId }),
       });
       setUnearthStatus("Queued for crawling.");
-      router.refresh();
+      void refreshAfterEdit();
     } catch (err) {
       setUnearthStatus(err instanceof Error ? err.message : "Failed to queue crawl");
     } finally {

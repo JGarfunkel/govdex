@@ -1,4 +1,5 @@
 import { Router } from "express";
+import type { Pool } from "pg";
 import { getPool } from "../db";
 
 export const bodiesRouter = Router();
@@ -43,5 +44,59 @@ bodiesRouter.get("/bodies/:id", async (req, res) => {
     [body.id, body.jurisdiction_id],
   );
 
-  res.json({ ...body, seats, channels, adoptions });
+  const { rows: texts } = await pool.query(
+    `select bt.id, bt.kind_id, k.label as kind_label, bt.text, bt.source_url, bt.verification
+       from body_texts bt
+       join body_text_kinds k on k.id = bt.kind_id
+      where bt.body_id = $1 and bt.superseded_at is null
+      order by k.label`,
+    [body.id],
+  );
+
+  const { rows: members } = await pool.query(
+    `select m.id, o.full_name, m.title, m.appointed_by_text, m.term_text
+       from body_memberships m join officials o on o.id = m.official_id
+      where m.body_id = $1 and m.end_date is null
+      order by o.full_name`,
+    [body.id],
+  );
+
+  res.json({
+    ...body,
+    jurisdiction_path: await jurisdictionPagePath(pool, body.jurisdiction_id),
+    seats,
+    channels,
+    adoptions,
+    texts,
+    members,
+  });
 });
+
+// URL path of a jurisdiction's own page (`ny/westchester/yonkers`), or null if
+// any ancestor lacks a slug (caller falls back to the UUID permalink).
+// Mirrors the routing in geoPayload.ts: state, then the top-level ancestor
+// below the state (the county), then the jurisdiction itself — villages are
+// peers of their town under the county, not nested under it.
+async function jurisdictionPagePath(pool: Pool, jurisdictionId: string): Promise<string | null> {
+  const { rows } = await pool.query<{ slug: string | null; concept: string }>(
+    `with recursive chain(id, depth) as (
+       select $1::uuid, 0
+       union all
+       select r.to_id, c.depth + 1
+         from chain c
+         join jurisdiction_relations r on r.from_id = c.id and r.relation = 'within'
+        where c.depth < 4
+     )
+     select j.attributes->>'slug' as slug, tc.code as concept
+       from (select distinct on (id) id, depth from chain order by id, depth) c
+       join jurisdictions j on j.id = c.id
+       join type_concepts tc on tc.id = j.concept_id
+      order by c.depth desc`,
+    [jurisdictionId],
+  );
+  if (rows.length === 0 || rows[0].concept !== "state") return null;
+  const slugs = rows.map((r) => r.slug);
+  if (slugs.some((s) => !s)) return null;
+  const parts = slugs.length >= 3 ? [slugs[0], slugs[1], slugs[slugs.length - 1]] : slugs;
+  return parts.join("/");
+}

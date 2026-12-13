@@ -17,18 +17,25 @@ function Glyph({
   color,
   href,
   edit,
+  sameTab,
 }: {
   icon: string;
   label: string;
   color: string;
   href?: string | null;
   edit?: GlyphEdit;
+  // Internal link (e.g. the body page) rather than an external resource.
+  sameTab?: boolean;
 }) {
   const title = edit ? `${label} (right-click to edit)` : `no ${label}`;
   const glyph = !href ? (
     <i className={`ti ${icon}`} title={title} />
   ) : (
-    <a href={href} target="_blank" rel="noopener noreferrer" title={edit ? title : label}>
+    <a
+      href={href}
+      {...(sameTab ? {} : { target: "_blank", rel: "noopener noreferrer" })}
+      title={edit ? title : label}
+    >
       <i className={`ti ${icon}`} style={{ color }} />
     </a>
   );
@@ -50,6 +57,9 @@ export function ResourceGlyphs({
   // (not applicable) for Region, Media, and Online community, so leave
   // this off there rather than showing a glyph that can never light up.
   showProjects,
+  showMembers,
+  memberCount,
+  membersHref,
   editTarget,
 }: {
   website?: string | null;
@@ -61,6 +71,12 @@ export function ResourceGlyphs({
   showBudget?: boolean;
   isJurisdiction?: boolean;
   showProjects?: boolean;
+  // The Directory resource for a body: lit when members are on record,
+  // linking to membersHref (the body page's roster). Faint means "not
+  // recorded", never "verified none" — see the verified-absence invariant.
+  showMembers?: boolean;
+  memberCount?: number;
+  membersHref?: string;
   // Where an edit writes to — see ChannelGlyphs' editTarget for the same
   // bodies/jurisdictions split.
   editTarget?: EditTarget;
@@ -117,6 +133,15 @@ export function ResourceGlyphs({
           editableBodyOnly ? { value: minutesUrl ?? null, kind: "url", save: (v) => proposeField("bodies", "minutes_url", v) } : undefined
         }
       />
+      {showMembers && (
+        <Glyph
+          icon="ti-users"
+          label={memberCount ? `${memberCount} member${memberCount === 1 ? "" : "s"}` : "members recorded"}
+          color="#5a686e"
+          href={memberCount ? membersHref : null}
+          sameTab
+        />
+      )}
       {isJurisdiction && <Glyph icon="ti-gavel" label="policies / law" color="#5a686e" href={policyUrl} />}
       {showBudget && <Glyph icon="ti-coin" label="budget" color="#5a686e" href={budgetUrl} />}
       {/* No projects_url field exists yet — this glyph is always the faint

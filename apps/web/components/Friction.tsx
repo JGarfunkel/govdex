@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRefreshAfterEdit } from "./useRefreshAfterEdit";
 import { useAuth } from "./AuthProvider";
 import { useCanEdit } from "./JurisdictionEditContext";
 import { govdexFetchJson } from "../lib/api";
@@ -33,7 +33,7 @@ const TYPE_LABELS: Record<string, string> = {
 // marked resolved once the underlying issue is actually fixed. Scribes can
 // also file a new friction directly for a judgment call the spider can't make.
 export function Friction({ jurisdictionId, frictions }: { jurisdictionId: string; frictions: FrictionInfo[] }) {
-  const router = useRouter();
+  const refreshAfterEdit = useRefreshAfterEdit();
   const { idToken } = useAuth();
   const canEdit = useCanEdit();
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -49,7 +49,7 @@ export function Friction({ jurisdictionId, frictions }: { jurisdictionId: string
     setError(null);
     try {
       await govdexFetchJson(`/frictions/${id}/${action}`, { method: "POST", idToken: idToken ?? undefined });
-      router.refresh();
+      void refreshAfterEdit();
     } catch (err) {
       setError(err instanceof Error ? err.message : `Failed to ${action}`);
     } finally {
@@ -70,7 +70,7 @@ export function Friction({ jurisdictionId, frictions }: { jurisdictionId: string
       setShowReportForm(false);
       setReportPageUrl("");
       setReportSummary("");
-      router.refresh();
+      void refreshAfterEdit();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to file friction");
     } finally {

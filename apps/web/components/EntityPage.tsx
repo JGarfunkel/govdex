@@ -138,6 +138,9 @@ export function EntityPage({
                   agendaUrl={b.agendaUrl}
                   minutesUrl={b.minutesUrl}
                   showProjects
+                  showMembers
+                  memberCount={b.memberCount}
+                  membersHref={`/bodies/${b.id}`}
                   editTarget={{ table: "bodies", id: b.id }}
                 />
                 <span className="glyph-divider" aria-hidden="true" />
@@ -190,6 +193,9 @@ export function EntityPage({
                     agendaUrl={b.agendaUrl}
                     minutesUrl={b.minutesUrl}
                     showProjects
+                    showMembers
+                    memberCount={b.memberCount}
+                    membersHref={`/bodies/${b.id}`}
                     editTarget={{ table: "bodies", id: b.id }}
                   />
                   <span className="glyph-divider" aria-hidden="true" />
@@ -217,6 +223,9 @@ export function EntityPage({
                   agendaUrl={b.agendaUrl}
                   minutesUrl={b.minutesUrl}
                   showProjects
+                  showMembers
+                  memberCount={b.memberCount}
+                  membersHref={`/bodies/${b.id}`}
                   editTarget={{ table: "bodies", id: b.id }}
                 />
                 <span className="glyph-divider" aria-hidden="true" />

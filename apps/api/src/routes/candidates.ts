@@ -10,6 +10,8 @@ export const candidatesRouter = Router();
 // GET /candidates?jurisdiction=… — triage queue of spider-found links.
 candidatesRouter.get("/candidates", authMiddleware, async (req, res) => {
   const jurisdictionId = typeof req.query.jurisdiction === "string" ? req.query.jurisdiction : null;
+  // Optional: only finds from a crawl scoped to this body (body page's Unearth).
+  const bodyId = typeof req.query.body === "string" ? req.query.body : null;
   const pool = getPool();
   const { rows } = await pool.query(
     // Excludes a 'new' board/channel candidate that's already registered —
@@ -21,6 +23,7 @@ candidatesRouter.get("/candidates", authMiddleware, async (req, res) => {
     // that's already on file.
     `select * from candidate_links cl
       where status = 'new' and ($1::uuid is null or jurisdiction_id = $1)
+        and ($2::uuid is null or cl.source_body_id = $2)
         and not (
           cl.link_type = 'board' and exists (
             select 1 from bodies b
@@ -36,7 +39,7 @@ candidatesRouter.get("/candidates", authMiddleware, async (req, res) => {
           )
         )
       order by discovered_at desc`,
-    [jurisdictionId],
+    [jurisdictionId, bodyId],
   );
   res.json({ candidates: rows });
 });

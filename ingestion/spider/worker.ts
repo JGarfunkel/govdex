@@ -5,11 +5,13 @@
 // its related-info discovery (channels, boards, emails, calendars, SaaS
 // vendors) without waiting for the next scheduled `npm run govdex:spider`.
 //
-// Long-running; deploy as its own process (whatever runs the site's other
-// background processes — pm2/systemd/a container). Claims one job at a time
-// with `for update skip locked`, safe to run more than one instance of.
+// Two modes. Default: long-running poller (local docker compose, a VM). With
+// `--once` or CRAWL_WORKER_ONCE=1: drain the queue and exit — for a scheduled
+// Cloud Run Job (cloudbuild-worker.yaml), so nothing runs or polls while idle.
+// Claims one job at a time with `for update skip locked`, safe to run more
+// than one instance of.
 //
-// Usage: npx tsx ingestion/spider/worker.ts
+// Usage: npx tsx ingestion/spider/worker.ts [--once]
 //
 // runCrawlWorker() below is also imported directly by server/govdex.ts when
 // CRAWL_IN_SERVER_THREAD=true, so local dev can get website-edit-triggered
@@ -17,8 +19,10 @@
 import "dotenv/config";
 import { pathToFileURL } from "url";
 import { getPool } from "@govdex/db";
+import { assertR2Ready } from "@govdex/storage";
 import { crawlSeed } from "./crawlSeed";
 import { pruneDeadCandidates } from "./pruneDeadCandidates";
+import { extractBodyById } from "../extract/run";
 
 const POLL_MS = Number(process.env.CRAWL_WORKER_POLL_MS ?? 10_000);
 // A website-edit-triggered crawl follows the "Boards & Committees" hub one
@@ -57,12 +61,10 @@ async function runJob(pool: ReturnType<typeof getPool>, job: QueuedJob): Promise
     jurisdictionName = rows[0]?.name ?? null;
   }
   try {
+    await pool.query(`update crawl_jobs set phase = 'crawling' where id = $1`, [job.id]);
     const written = await crawlSeed(pool, job.jurisdiction_id, jurisdictionName, job.body_id, job.seed_url, RECURSE_DEPTH, job.id);
-    await pool.query(`update crawl_jobs set status = 'done', finished_at = now(), candidates_found = $2 where id = $1`, [
-      job.id,
-      written,
-    ]);
-    console.log(`[crawl-jobs] done ${job.id} — ${written} candidate(s)`);
+    await pool.query(`update crawl_jobs set candidates_found = $2 where id = $1`, [job.id, written]);
+    console.log(`[crawl-jobs] crawled ${job.id} — ${written} candidate(s)`);
 
     // Scoped to just this job's own finds (not the jurisdiction's whole 'new'
     // backlog) — a scribe waiting on a website-edit-triggered crawl only
@@ -71,9 +73,32 @@ async function runJob(pool: ReturnType<typeof getPool>, job: QueuedJob): Promise
       const pruned = await pruneDeadCandidates(pool, { crawlJobId: job.id });
       if (pruned.dead > 0) console.log(`[crawl-jobs] ${job.id} — ${pruned.dead} of those rejected as dead pages`);
     }
+
+    // Analysis step for body unearths: extract members/text/schedule as
+    // scribe-review proposals. Best-effort — a failure here must not mark the
+    // (already successful) crawl as errored; it is reported in analysis_note.
+    let note: string | null = null;
+    if (job.body_id) {
+      if (!process.env.ANTHROPIC_API_KEY) {
+        note = "analysis skipped: ANTHROPIC_API_KEY not set";
+      } else {
+        await pool.query(`update crawl_jobs set phase = 'analyzing' where id = $1`, [job.id]);
+        try {
+          note = await extractBodyById(job.body_id);
+        } catch (err) {
+          note = `analysis failed: ${err instanceof Error ? err.message : String(err)}`.slice(0, 500);
+          console.error(`[crawl-jobs] ${job.id} ${note}`);
+        }
+      }
+    }
+    await pool.query(`update crawl_jobs set status = 'done', phase = null, analysis_note = $2, finished_at = now() where id = $1`, [
+      job.id,
+      note,
+    ]);
+    console.log(`[crawl-jobs] done ${job.id}`);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    await pool.query(`update crawl_jobs set status = 'error', finished_at = now(), error = $2 where id = $1`, [
+    await pool.query(`update crawl_jobs set status = 'error', phase = null, finished_at = now(), error = $2 where id = $1`, [
       job.id,
       message.slice(0, 2000),
     ]);
@@ -81,16 +106,23 @@ async function runJob(pool: ReturnType<typeof getPool>, job: QueuedJob): Promise
   }
 }
 
-// Runs until killed — unlike the batch CLI tools, this never returns on its
-// own; process-lifecycle (restart policy, or the host process exiting) is
-// the caller's job, not ours.
-export async function runCrawlWorker(log: (msg: string) => void = console.log): Promise<never> {
+// Without `once`, runs until killed — process-lifecycle (restart policy, or
+// the host process exiting) is the caller's job. With `once`, returns as soon
+// as the queue is empty.
+export async function runCrawlWorker(
+  log: (msg: string) => void = console.log,
+  opts: { once?: boolean } = {},
+): Promise<void> {
+  assertR2Ready(); // prod: refuse to boot without R2; dev: no-op
   const pool = getPool();
-  log(`crawl-jobs worker started (polling every ${POLL_MS}ms)`);
+  log(opts.once ? "crawl-jobs worker started (draining queue, then exiting)" : `crawl-jobs worker started (polling every ${POLL_MS}ms)`);
   for (;;) {
     const job = await claimNextJob(pool);
     if (job) {
       await runJob(pool, job);
+    } else if (opts.once) {
+      log("crawl-jobs queue empty — exiting");
+      return;
     } else {
       await new Promise((resolve) => setTimeout(resolve, POLL_MS));
     }
@@ -99,8 +131,15 @@ export async function runCrawlWorker(log: (msg: string) => void = console.log): 
 
 const isMain = process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url;
 if (isMain) {
-  runCrawlWorker().catch((err) => {
-    console.error(err);
-    process.exit(1);
-  });
+  const once = process.argv.includes("--once") || process.env.CRAWL_WORKER_ONCE === "1";
+  runCrawlWorker(console.log, { once })
+    .then(() => {
+      // Only reached in --once mode; the open pg pool would otherwise keep the
+      // process alive until its idle timeout.
+      process.exit(0);
+    })
+    .catch((err) => {
+      console.error(err);
+      process.exit(1);
+    });
 }

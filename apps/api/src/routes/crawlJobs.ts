@@ -2,6 +2,7 @@ import { Router } from "express";
 import { getPool } from "../db";
 import { authMiddleware } from "../auth";
 import { canEditField } from "../permissions";
+import { startCrawlWorker } from "../lib/startCrawlWorker";
 
 export const crawlJobsRouter = Router();
 
@@ -15,7 +16,7 @@ crawlJobsRouter.get("/crawl-jobs", authMiddleware, async (req, res) => {
   const bodyId = typeof req.query.body === "string" ? req.query.body : null;
   const pool = getPool();
   const { rows } = await pool.query(
-    `select id, jurisdiction_id, body_id, seed_url, status, candidates_found, error, queued_at, started_at, finished_at
+    `select id, jurisdiction_id, body_id, seed_url, status, phase, candidates_found, analysis_note, error, queued_at, started_at, finished_at
        from crawl_jobs
       where ($1::uuid is null or jurisdiction_id = $1)
         and ($2::uuid is null or body_id = $2)
@@ -71,5 +72,6 @@ crawlJobsRouter.post("/crawl-jobs", authMiddleware, async (req, res) => {
     `insert into crawl_jobs (jurisdiction_id, body_id, seed_url, queued_by) values ($1, $2, $3, $4) returning id`,
     [jurisdictionId, bodyId, website, req.govdexUser!.id],
   );
+  await startCrawlWorker();
   res.status(201).json({ id: jobRows[0].id });
 });

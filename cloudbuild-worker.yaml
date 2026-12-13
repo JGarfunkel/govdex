@@ -1,0 +1,80 @@
+# Build the crawl-worker image, push it to Artifact Registry, and deploy it as
+# a Cloud Run *Job* that drains crawl_jobs and exits (CRAWL_WORKER_ONCE=1).
+# A Cloud Scheduler entry starts it every few minutes, so nothing runs (or
+# polls the database) while the queue is empty.
+#
+#   gcloud builds submit --config cloudbuild-worker.yaml
+#
+# Companion to cloudbuild.yaml (the web service). Same project, region and
+# Artifact Registry repo.
+#
+# One-time setup (not done by this file):
+#   - Same Artifact Registry repo and Cloud Build roles as cloudbuild.yaml
+#   - Secret Manager secrets named in _SECRETS below, readable by the Cloud Run
+#     service account (roles/secretmanager.secretAccessor).
+#   - The schedule that starts the job (replace PROJECT and SA; SA needs
+#     roles/run.invoker on the job, or roles/run.developer):
+#       gcloud scheduler jobs create http govdex-crawl-worker-tick \
+#         --location=us-east1 --schedule="*/5 * * * *" \
+#         --uri="https://run.googleapis.com/v2/projects/PROJECT/locations/us-east1/jobs/govdex-crawl-worker:run" \
+#         --http-method=POST \
+#         --oauth-service-account-email=SA
+#   - To run it immediately: gcloud run jobs execute govdex-crawl-worker --region=us-east1
+#
+# The worker is the only process that writes the page cache, so it must have
+# R2 (R2_REQUIRED=1 below makes it refuse to boot without it; a container's
+# local disk is lost when the execution ends).
+substitutions:
+  _REGION: us-east1
+  _REPO: govdex
+  _SERVICE: govdex-crawl-worker
+  # Same comment rule as cloudbuild.yaml: keep comments outside the `>-` block.
+  _SECRETS: >-
+    DATABASE_URL=DATABASE_URL:latest,ANTHROPIC_API_KEY=ANTHROPIC_API_KEY:latest,R2_ACCOUNT_ID=R2_ACCOUNT_ID:latest,R2_ACCESS_KEY_ID=R2_ACCESS_KEY_ID:latest,R2_SECRET_ACCESS_KEY=R2_SECRET_ACCESS_KEY:latest,R2_BUCKET=R2_BUCKET:latest
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+
+timeout: 1800s
+
+steps:
+  - id: build
+    name: gcr.io/cloud-builders/docker
+    env: ["DOCKER_BUILDKIT=1"]
+    args:
+      - build
+      - -f
+      - infra/crawl-worker.Dockerfile
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:$BUILD_ID
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:latest
+      - .
+
+  - id: push
+    name: gcr.io/cloud-builders/docker
+    args: [push, --all-tags, "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}"]
+
+  - id: deploy
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: gcloud
+    args:
+      - run
+      - jobs
+      - deploy
+      - ${_SERVICE}
+      - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:$BUILD_ID
+      - --region=${_REGION}
+      - --memory=2Gi
+      - --cpu=1
+      # A crawl plus extraction can be slow; one execution drains the whole queue.
+      - --task-timeout=3600s
+      # Don't auto-retry: a failed crawl marks its row status='error' itself, and
+      # a retry would just re-drain whatever is still queued.
+      - --max-retries=0
+      - --set-secrets=${_SECRETS}
+      - --update-env-vars=R2_REQUIRED=1,NODE_ENV=production,CRAWL_WORKER_ONCE=1
+
+images:
+  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:$BUILD_ID
+  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:latest

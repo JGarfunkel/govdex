@@ -14,9 +14,12 @@
 #   - DATABASE_URL must be reachable from Cloud Run (Neon over TLS, or Cloud
 #     SQL via --add-cloudsql-instances and a /cloudsql socket URL)
 #
-# Not deployed here: the crawl worker (infra/crawl-worker.Dockerfile). It is a
-# long-running poller, so it wants its own always-on service (Cloud Run with
-# min-instances=1 and no CPU throttling, or a GCE VM), not request-driven Run.
+# Not deployed here: the crawl worker, a Cloud Run Job built by
+# cloudbuild-worker.yaml. This service starts it on demand via
+# CRAWL_JOB_RESOURCE below (apps/api/src/lib/startCrawlWorker.ts); that needs
+# this service's runtime service account to have roles/run.invoker on the job:
+#   gcloud run jobs add-iam-policy-binding govdex-crawl-worker --region=us-east1 \
+#     --member=serviceAccount:<runtime-sa> --role=roles/run.invoker
 substitutions:
   _REGION: us-east1
   _REPO: govdex
@@ -80,7 +83,7 @@ steps:
       - --set-secrets=${_SECRETS}
       # Next's server-side fetches (apps/web/lib/api.ts) call the Express API in
       # this same process; must match --port above.
-      - --update-env-vars=GOVDEX_API_BASE_URL=http://localhost:8080  
+      - --update-env-vars=GOVDEX_API_BASE_URL=http://localhost:8080,CRAWL_JOB_RESOURCE=projects/$PROJECT_ID/locations/${_REGION}/jobs/govdex-crawl-worker
 
 images:
   - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:$BUILD_ID

@@ -25,9 +25,8 @@
 // for what's already on disk.
 import fs from "fs";
 import path from "path";
-import crypto from "crypto";
 import zlib from "zlib";
-import { putCachedPage } from "@govdex/storage";
+import { deleteCachedPage, hashUrl, putCachedPageGzipped } from "@govdex/storage";
 
 const CACHE_DIR = path.resolve(process.cwd(), "data/govdex/page-cache");
 const INDEX_PATH = path.join(CACHE_DIR, "index.json");
@@ -64,10 +63,6 @@ function saveIndex() {
   fs.writeFileSync(INDEX_PATH, JSON.stringify(index, null, 2));
 }
 
-function hashUrl(url: string): string {
-  return crypto.createHash("sha256").update(url).digest("hex").slice(0, 24);
-}
-
 // Reads a cached file back to a UTF-8 string, transparently decompressing
 // .html.gz entries. Older .html entries (written before compression was
 // added) are read as plain text.
@@ -97,7 +92,8 @@ export async function savePage(
   };
   saveIndex();
 
-  await putCachedPage(url, html, {
+  // Reuse the bytes we just compressed rather than gzipping a second time.
+  await putCachedPageGzipped(url, compressed, {
     jurisdictionId: meta.jurisdictionId ?? null,
     sourceBodyId: meta.sourceBodyId ?? null,
     fetchedAt,
@@ -130,15 +126,26 @@ export function readCachedPage(entry: CacheEntry): string {
   return readCacheFile(entry.file);
 }
 
+// The entry's bytes already gzipped, for pushing to R2 without a
+// decompress/recompress round trip. Legacy uncompressed .html entries are
+// compressed on the fly.
+export function readCachedPageGzipped(entry: CacheEntry): Buffer {
+  const buf = fs.readFileSync(path.join(CACHE_DIR, entry.file));
+  return entry.file.endsWith(".gz") ? buf : zlib.gzipSync(buf);
+}
+
 // Evicts one URL's cached copy (index entry + file) — for one-time cleanups
 // like ingestion/tools/prune-guarded-links.ts, where a page was cached under
 // a since-tightened guard and shouldn't be trusted as "current" for that URL
 // anymore. Not used by the normal fetch path; savePage() already overwrites
-// in place on a re-fetch. Local disk only — the R2 mirror (@govdex/storage)
-// has no delete API yet and is left to expire/be overwritten on its own.
-export function removeCachedPage(url: string): boolean {
+// in place on a re-fetch. Also deletes the R2 mirror so a cloud reader can't
+// keep trusting a page that was pruned locally. Returns whether a local
+// entry existed. The R2 delete runs even when there's no local entry (e.g.
+// the page lives only in R2).
+export async function removeCachedPage(url: string): Promise<boolean> {
   const idx = loadIndex();
   const entry = idx[url];
+  await deleteCachedPage(url);
   if (!entry) return false;
   const filePath = path.join(CACHE_DIR, entry.file);
   if (fs.existsSync(filePath)) fs.rmSync(filePath);

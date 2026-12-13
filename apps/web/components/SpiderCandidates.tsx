@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRefreshAfterEdit } from "./useRefreshAfterEdit";
 import type { ChannelKind } from "@govdex/shared";
 import { useAuth } from "./AuthProvider";
 import { useCanEdit } from "./JurisdictionEditContext";
@@ -132,8 +132,10 @@ const GROUP_ORDER: { type: LinkType; label: string }[] = [
 // same permission-checked POST /candidates/:id/promote that queue uses; the
 // spider still only proposes, this just puts the proposal in front of the
 // person who asked for it, with its own guesses pre-filled as the default.
-export function SpiderCandidates({ jurisdictionId, bodies }: { jurisdictionId: string; bodies: { id: string; name: string }[] }) {
-  const router = useRouter();
+// bodyId (body page): show only finds from crawls scoped to that body, and
+// leave the "checking…" progress line to BodyUnearth.
+export function SpiderCandidates({ jurisdictionId, bodies, bodyId }: { jurisdictionId: string; bodies: { id: string; name: string }[]; bodyId?: string }) {
+  const refreshAfterEdit = useRefreshAfterEdit();
   const { idToken } = useAuth();
   const canEdit = useCanEdit();
   const [candidates, setCandidates] = useState<Candidate[] | null>(null);
@@ -170,10 +172,10 @@ export function SpiderCandidates({ jurisdictionId, bodies }: { jurisdictionId: s
 
   const reload = useCallback(() => {
     if (!canEdit) return;
-    govdexFetchJson<{ candidates: Candidate[] }>(`/candidates?jurisdiction=${jurisdictionId}`, { idToken: idToken ?? undefined })
+    govdexFetchJson<{ candidates: Candidate[] }>(`/candidates?jurisdiction=${jurisdictionId}${bodyId ? `&body=${bodyId}` : ""}`, { idToken: idToken ?? undefined })
       .then((d) => setCandidates(d.candidates))
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load spider finds"));
-  }, [canEdit, idToken, jurisdictionId]);
+  }, [canEdit, idToken, jurisdictionId, bodyId]);
 
   useEffect(reload, [reload]);
 
@@ -203,7 +205,7 @@ export function SpiderCandidates({ jurisdictionId, bodies }: { jurisdictionId: s
 
     async function poll() {
       try {
-        const { jobs } = await govdexFetchJson<{ jobs: CrawlJob[] }>(`/crawl-jobs?jurisdiction=${jurisdictionId}`, {
+        const { jobs } = await govdexFetchJson<{ jobs: CrawlJob[] }>(`/crawl-jobs?jurisdiction=${jurisdictionId}${bodyId ? `&body=${bodyId}` : ""}`, {
           idToken: idToken ?? undefined,
         });
         if (cancelled) return;
@@ -229,7 +231,7 @@ export function SpiderCandidates({ jurisdictionId, bodies }: { jurisdictionId: s
   }, [canEdit, idToken, jurisdictionId, reload]);
 
   if (!canEdit) return null;
-  if ((!candidates || candidates.length === 0) && !activeJob) return null;
+  if ((!candidates || candidates.length === 0) && (!activeJob || bodyId)) return null;
 
   async function promoteOne(c: Candidate): Promise<boolean> {
     setBusyId(c.id);
@@ -309,7 +311,7 @@ export function SpiderCandidates({ jurisdictionId, bodies }: { jurisdictionId: s
   async function promote(c: Candidate) {
     setError(null);
     setResult(null);
-    if (await promoteOne(c)) router.refresh();
+    if (await promoteOne(c)) void refreshAfterEdit();
   }
 
   async function reject(c: Candidate) {
@@ -319,7 +321,7 @@ export function SpiderCandidates({ jurisdictionId, bodies }: { jurisdictionId: s
     try {
       await govdexFetchJson(`/candidates/${c.id}/reject`, { method: "POST", idToken: idToken ?? undefined });
       setCandidates((cur) => cur?.filter((x) => x.id !== c.id) ?? null);
-      router.refresh();
+      void refreshAfterEdit();
     } catch (err) {
       setError(`${c.target_url}: ${err instanceof Error ? err.message : "failed to reject"}`);
     } finally {
@@ -338,7 +340,7 @@ export function SpiderCandidates({ jurisdictionId, bodies }: { jurisdictionId: s
     }
     setBulkBusy(null);
     setResult(`Promoted ${ok} of ${targets.length}.`);
-    if (ok > 0) router.refresh();
+    if (ok > 0) void refreshAfterEdit();
   }
 
   // link_type='district' — outside promoteKind/promoteOne because there's no
@@ -389,7 +391,7 @@ export function SpiderCandidates({ jurisdictionId, bodies }: { jurisdictionId: s
         });
       }
       setCandidates((cur) => cur?.filter((x) => x.id !== c.id) ?? null);
-      router.refresh();
+      void refreshAfterEdit();
     } catch (err) {
       setError(`${c.target_url}: ${err instanceof Error ? err.message : "failed to promote"}`);
     } finally {
@@ -430,7 +432,7 @@ export function SpiderCandidates({ jurisdictionId, bodies }: { jurisdictionId: s
         });
       }
       setCandidates((cur) => cur?.filter((x) => x.id !== c.id) ?? null);
-      router.refresh();
+      void refreshAfterEdit();
     } catch (err) {
       setError(`${c.target_url}: ${err instanceof Error ? err.message : "failed to promote"}`);
     } finally {
@@ -450,7 +452,7 @@ export function SpiderCandidates({ jurisdictionId, bodies }: { jurisdictionId: s
       <h2 style={{ fontSize: "1em" }}>
         Spider finds{lastParsedAt && ` — last parsed ${new Date(lastParsedAt).toLocaleString()}`} — pending review
       </h2>
-      {activeJob && (
+      {activeJob && !bodyId && (
         <p className="entity-meta">
           {activeJob.status === "running" ? "Checking" : "Queued to check"} {activeJob.seed_url} for related info…
         </p>

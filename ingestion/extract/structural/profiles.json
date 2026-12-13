@@ -1,0 +1,16 @@
+{
+  "_comment": "CMS guidance for the structural extractors. Add a profile when several real board pages share a layout (see `npm run govdex:extract-report` for clusters). A profile never replaces the generic rules; it narrows where to look (contentRoots), adds heading labels, and orders/limits member layouts. Detection: a profile applies if ANY `detect` condition matches. Every extra label here is matched the same way as the built-ins (case-insensitive, punctuation stripped, leading 'our'/'the' dropped).",
+  "profiles": [
+    {
+      "id": "civicplus",
+      "notes": "CivicPlus/CivicEngage 'Fr-view' editor pages (e.g. /299/Airport-Advisory-Board). Content is flat siblings under div.fr-view: h2.subhead1 headings, then p/ul/table. Members are usually ul>li 'Name, Title' or a Name/Title/Term table, sometimes in a separate .widgetTable section (own <header><h2>) outside div.fr-view. 'Overview' often carries the purpose.",
+      "detect": { "selectors": ["div.fr-view h2.subhead1", "div.widget.editor div.fr-view"] },
+      "contentRoots": ["div.fr-view", ".widgetTable"],
+      "headings": {
+        "members": ["members", "committee members", "board members", "commission members", "current members"],
+        "schedule": ["meetings", "meeting schedule", "meeting information"]
+      },
+      "memberLayouts": ["list", "table"]
+    }
+  ]
+}

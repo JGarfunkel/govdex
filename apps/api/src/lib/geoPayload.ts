@@ -98,6 +98,9 @@ export interface BodyInfo {
   minutesUrl: string | null;
   channels: ChannelInfo[];
   seats: SeatInfo[];
+  // Current members on record: filled seats (roles with end_date null) plus
+  // current body_memberships. 0 means "none recorded", not "verified none".
+  memberCount: number;
   adoptions: AdoptionInfo[];
 }
 
@@ -123,6 +126,7 @@ function toBodyInfo(b: BodyInfoInternal): BodyInfo {
     minutesUrl: b.minutesUrl,
     channels: b.channels,
     seats: b.seats,
+    memberCount: b.memberCount,
     adoptions: b.adoptions,
   };
 }
@@ -277,6 +281,10 @@ async function loadBodies(pool: Pool, jurisdictionId: string): Promise<BodyInfoI
       order by s.title`,
     [bodyIds],
   );
+  const { rows: memberships } = await pool.query<{ body_id: string }>(
+    `select body_id from body_memberships where body_id = any($1) and end_date is null`,
+    [bodyIds],
+  );
   const { rows: channels } = await pool.query<{ body_id: string } & ChannelInfo>(
     `select body_id, id, kind, status, platform, url from channels where body_id = any($1) order by kind`,
     [bodyIds],
@@ -318,6 +326,9 @@ async function loadBodies(pool: Pool, jurisdictionId: string): Promise<BodyInfoI
     seats: seats
       .filter((s) => s.body_id === b.id)
       .map((s) => ({ id: s.id, title: s.title, officialId: s.current_official_id, officialName: s.current_official_name })),
+    memberCount:
+      seats.filter((s) => s.body_id === b.id && s.current_official_id).length +
+      memberships.filter((m) => m.body_id === b.id).length,
     adoptions: adoptions
       .filter((a) => (a.body_id === null ? isTopLevelOperator(b) : a.body_id === b.id))
       .map((a) => ({ id: a.id, productName: a.product_name, functionCode: a.function_code, instanceUrl: a.instance_url })),

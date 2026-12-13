@@ -79,7 +79,7 @@ async function main() {
     if (!reason) continue;
 
     deleted++;
-    const evicted = dryRun ? hasCachedPage(row.target_url) : removeCachedPage(row.target_url);
+    const evicted = dryRun ? hasCachedPage(row.target_url) : await removeCachedPage(row.target_url);
     if (evicted) cacheEvicted++;
     console.log(
       `  x [${row.jurisdiction_name ?? "?"}] ${row.link_type} — ${row.target_url} (${reason})${evicted ? ", cache evicted" : ""}${dryRun ? " (dry run, not deleting)" : ""}`,

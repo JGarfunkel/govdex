@@ -8,6 +8,8 @@ import { revisionsRouter } from "./routes/revisions";
 import { scribeQueueRouter } from "./routes/scribeQueue";
 import { candidatesRouter } from "./routes/candidates";
 import { crawlJobsRouter } from "./routes/crawlJobs";
+import { textProposalsRouter } from "./routes/textProposals";
+import { memberProposalsRouter } from "./routes/memberProposals";
 import { bodyCategoriesRouter } from "./routes/bodyCategories";
 import { productsRouter } from "./routes/products";
 import { productFunctionsRouter } from "./routes/productFunctions";
@@ -56,6 +58,8 @@ export function createGovdexRouter(): Router {
   router.use(scribeQueueRouter);
   router.use(candidatesRouter);
   router.use(crawlJobsRouter);
+  router.use(textProposalsRouter);
+  router.use(memberProposalsRouter);
   router.use(bodyCategoriesRouter);
   router.use(productsRouter);
   router.use(productFunctionsRouter);

@@ -393,8 +393,17 @@ export async function crawlSeed(
   // ensureProtocol's comment in urlMatch.ts.
   seedUrl = ensureProtocol(seedUrl);
   console.log(`  crawling ${seedUrl}`);
+  // A body seed (a board's own page) is a leaf: boards don't contain other
+  // boards — only jurisdictions have them — so it never looks for
+  // boards/committees/districts or a boards hub, and a jurisdiction's budget
+  // page isn't the board's. What a board page is mined for here is its own
+  // channels, vendors, calendar and agenda/minutes links; its members,
+  // mission and meeting schedule come from the extraction step (ingestion/extract).
+  const isBody = sourceBodyId != null;
   console.log(
-    `  looking for: boards/committees/districts, social & newsletter channels, GovTech vendor software, meeting/agenda calendar links, known bodies' agenda/minutes pages, a jurisdiction budget page`,
+    isBody
+      ? `  looking for (board page): social & newsletter channels, GovTech vendor software, meeting/agenda calendar links, this body's agenda/minutes pages`
+      : `  looking for: boards/committees/districts, social & newsletter channels, GovTech vendor software, meeting/agenda calendar links, known bodies' agenda/minutes pages, a jurisdiction budget page`,
   );
   if (hostnameIsDotCom(seedUrl)) await recordComTldFriction(pool, jurisdictionId, sourceBodyId, crawlJobId, seedUrl);
   const meta = { jurisdictionId, sourceBodyId, crawlJobId };
@@ -504,10 +513,12 @@ export async function crawlSeed(
     }
   }
 
-  let boardsHub = findBoardsHubLink(seedUrl, html);
+  let boardsHub = isBody ? null : findBoardsHubLink(seedUrl, html);
   if (boardsHub && looksLikeAlertLink(boardsHub)) boardsHub = null;
   let boardsHubFoundOn = seedUrl;
-  if (boardsHub) {
+  if (isBody) {
+    console.log(`  board page: not looking for a boards & committees hub`);
+  } else if (boardsHub) {
     console.log(`  found "boards & committees" hub link: ${boardsHub}`);
   } else {
     console.log(`  no "boards & committees" hub link found on ${seedUrl} — trying a "Government" hub as a detour`);
@@ -604,8 +615,10 @@ export async function crawlSeed(
       const kind =
         classified.kind && isMunicipalSocialProfile(hit.url, classified.platform, jurisdictionName) ? classified.kind : null;
       const platform = kind ? classified.platform : null;
-      const boardGuess = kind ? null : hit.text ? guessBoard(hit.text, hit.url, jurisdictionName, jurisdictionType) : null;
-      const agendaMatch = !kind && !boardGuess && hit.text ? guessAgendaMatch(hit.text, knownBodies) : null;
+      const boardGuess = kind || isBody ? null : hit.text ? guessBoard(hit.text, hit.url, jurisdictionName, jurisdictionType) : null;
+      const anyAgendaMatch = !kind && !boardGuess && hit.text ? guessAgendaMatch(hit.text, knownBodies) : null;
+      // On a board's page only its own agenda/minutes links are relevant.
+      const agendaMatch = isBody && anyAgendaMatch?.bodyId !== sourceBodyId ? null : anyAgendaMatch;
       const vendorMatch = !kind && !boardGuess && !agendaMatch ? classifyVendor(hit.url) : null;
       if (vendorMatch?.vendor === "Legistar") {
         const calendarInserted = await checkLegistarCalendar(
@@ -623,7 +636,7 @@ export async function crawlSeed(
         }
       }
       const isBudgetCandidate =
-        !kind && !boardGuess && !agendaMatch && !vendorMatch ? looksLikeBudgetLink(hit.url, hit.text) : false;
+        !isBody && !kind && !boardGuess && !agendaMatch && !vendorMatch ? looksLikeBudgetLink(hit.url, hit.text) : false;
       // Anchor text/URL alone can't tell a real budget page from a stale
       // prior-year one, or a PDF document from an HTML permalink page —
       // worth an extra fetch, but only for the rare link that already looks

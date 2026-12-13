@@ -54,6 +54,9 @@ export interface BodyInfo {
   minutesUrl: string | null;
   channels: ChannelInfo[];
   seats: SeatInfo[];
+  // Current members on record (filled seats + current memberships). 0 means
+  // "none recorded", not "verified none".
+  memberCount: number;
   adoptions: AdoptionInfo[];
 }
 

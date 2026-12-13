@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
+import { useRefreshAfterEdit } from "./useRefreshAfterEdit";
 
 export interface GlyphEdit {
   value: string | null;
@@ -31,7 +31,7 @@ export function EditableGlyph({
   edit?: GlyphEdit;
   trigger?: "click" | "contextmenu";
 }) {
-  const router = useRouter();
+  const refreshAfterEdit = useRefreshAfterEdit();
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState("");
   const [saving, setSaving] = useState(false);
@@ -54,7 +54,7 @@ export function EditableGlyph({
     try {
       const { applied } = await edit!.save(newValue);
       setStatus(applied ? "Saved." : "Submitted for review.");
-      router.refresh();
+      void refreshAfterEdit();
       setTimeout(() => setOpen(false), 1200);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save");

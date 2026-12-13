@@ -5,6 +5,7 @@ import { authMiddleware } from "../auth";
 import { withUser } from "../withUser";
 import { getPool } from "../db";
 import { canEditField, requiredTier } from "../permissions";
+import { startCrawlWorker } from "../lib/startCrawlWorker";
 
 export const proposeRouter = Router();
 
@@ -114,6 +115,7 @@ proposeRouter.post("/propose", authMiddleware, async (req, res) => {
           `insert into crawl_jobs (jurisdiction_id, body_id, seed_url, queued_by) values ($1, $2, $3, $4)`,
           [result.jurisdictionId, bodyId, diff.website, user.id],
         )
+        .then(() => startCrawlWorker())
         .catch((err) => console.error("failed to enqueue crawl job", err));
     }
 
@@ -127,6 +129,7 @@ proposeRouter.post("/propose", authMiddleware, async (req, res) => {
           `insert into crawl_jobs (jurisdiction_id, body_id, seed_url, queued_by) values ($1, $2, $3, $4)`,
           [result.jurisdictionId, null, diff.legislative_districts_url, user.id],
         )
+        .then(() => startCrawlWorker())
         .catch((err) => console.error("failed to enqueue crawl job", err));
     }
 
