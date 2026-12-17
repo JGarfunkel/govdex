@@ -132,8 +132,9 @@ function toBodyInfo(b: BodyInfoInternal): BodyInfo {
 }
 
 // Where a scribe edit to this entity's website/email/channel glyphs should
-// write: its governing body when one exists (channels live there), else the
-// jurisdiction row itself (website only — jurisdictions has no email/channels).
+// write. Websites go to the governing body when one exists, else the
+// jurisdiction row. Channels and email have their own target
+// (EntityRef.channelEditTarget) because a jurisdiction can own them too.
 export interface EditTarget {
   table: "bodies" | "jurisdictions";
   id: string;
@@ -152,6 +153,10 @@ export interface EntityRef {
   email: string | null;
   channels: ChannelInfo[];
   editTarget: EditTarget;
+  // Where an email/channel edit writes: the jurisdiction when the row shows
+  // its own channels (or has no governing body), else the governing body whose
+  // channels it falls back to.
+  channelEditTarget: EditTarget;
   updatedAt: string;
   hasSevereFriction: boolean;
 }
@@ -198,6 +203,10 @@ export interface GeoPayload {
     policyUrl: string | null;
     budgetUrl: string | null;
     calendarUrl: string | null;
+    // The jurisdiction's own contact email and channels — separate from any
+    // body's (channels.body_id is null).
+    email: string | null;
+    channels: ChannelInfo[];
     hasActiveGovernment: boolean;
     hasSevereFriction: boolean;
     verification: string;
@@ -222,6 +231,11 @@ export interface GeoPayload {
   committeesLabel: string | null;
   advisoryBoards: BodyInfo[];
   advisoryBoardsSource: SourceLink | null;
+  // Administrative units (category 'department') — where the jurisdiction's
+  // professional staff work. Separate from committees/advisory boards, which
+  // are deliberative.
+  departments: BodyInfo[];
+  departmentsSource: SourceLink | null;
   subdivisions: EntityRef[];
   subdivisionsSource: SourceLink | null;
   // Null hides the "Subdivisions" section entirely (e.g. city/town/village,
@@ -303,13 +317,9 @@ async function loadBodies(pool: Pool, jurisdictionId: string): Promise<BodyInfoI
       where a.jurisdiction_id = $1`,
     [jurisdictionId],
   );
-  // A jurisdiction-level adoption (body_id null — the jurisdiction licenses
-  // it) is shown on the executive and governing bodies, the top-level bodies
-  // that actually run the jurisdiction's tooling; body-level adoptions stay
-  // on their own body.
-  const isTopLevelOperator = (b: (typeof bodies)[number]) =>
-    !b.parent_body_id && (b.category === "chief_executive" || b.is_governmental);
-
+  // Jurisdiction-level adoptions (body_id null — the jurisdiction licenses
+  // them) live with the jurisdiction (see AdoptionDetail / EntityPage header),
+  // not on any body. A body carries only adoptions recorded against it.
   return bodies.map((b) => ({
     id: b.id,
     name: b.name,
@@ -330,7 +340,7 @@ async function loadBodies(pool: Pool, jurisdictionId: string): Promise<BodyInfoI
       seats.filter((s) => s.body_id === b.id && s.current_official_id).length +
       memberships.filter((m) => m.body_id === b.id).length,
     adoptions: adoptions
-      .filter((a) => (a.body_id === null ? isTopLevelOperator(b) : a.body_id === b.id))
+      .filter((a) => a.body_id === b.id)
       .map((a) => ({ id: a.id, productName: a.product_name, functionCode: a.function_code, instanceUrl: a.instance_url })),
   }));
 }
@@ -398,6 +408,24 @@ async function loadNamedDescendants(pool: Pool, rootId: string, names: string[])
   return sorted;
 }
 
+// Channels a jurisdiction owns itself (channels.body_id is null), keyed by
+// jurisdiction id.
+async function loadOwnChannels(pool: Pool, jurisdictionIds: string[]): Promise<Map<string, ChannelInfo[]>> {
+  const out = new Map<string, ChannelInfo[]>();
+  if (jurisdictionIds.length === 0) return out;
+  const { rows } = await pool.query<{ jurisdiction_id: string } & ChannelInfo>(
+    `select jurisdiction_id, id, kind, status, platform, url from channels
+      where jurisdiction_id = any($1) and body_id is null order by kind`,
+    [jurisdictionIds],
+  );
+  for (const { jurisdiction_id, ...c } of rows) {
+    const list = out.get(jurisdiction_id);
+    if (list) list.push(c);
+    else out.set(jurisdiction_id, [c]);
+  }
+  return out;
+}
+
 async function attachEntityChannels(
   pool: Pool,
   rows: {
@@ -459,14 +487,22 @@ async function attachEntityChannels(
     friction.filter((f) => frictionSeverity(f.pattern_type) === "severe").map((f) => f.jurisdiction_id),
   );
 
-  const { rows: budgets } = await pool.query<{ id: string; budget_url: string | null }>(
-    `select id, budget_url from jurisdictions where id = any($1)`,
+  const { rows: budgets } = await pool.query<{ id: string; budget_url: string | null; email: string | null }>(
+    `select id, budget_url, email from jurisdictions where id = any($1)`,
     [ids],
   );
   const budgetById = new Map(budgets.map((b) => [b.id, b.budget_url]));
+  const emailById = new Map(budgets.map((b) => [b.id, b.email]));
+  const ownChannels = await loadOwnChannels(pool, ids);
 
   return rows.map((r) => {
     const body = bodyByJurisdiction.get(r.jurisdiction_id);
+    // The jurisdiction's own channels/email win; with none recorded, fall back
+    // to its governing body's (how most rows looked before jurisdictions could
+    // own channels).
+    const own = ownChannels.get(r.jurisdiction_id) ?? [];
+    const ownEmail = emailById.get(r.jurisdiction_id) ?? null;
+    const useOwn = !body || own.length > 0 || ownEmail !== null;
     return {
       id: r.jurisdiction_id,
       budgetUrl: budgetById.get(r.jurisdiction_id) ?? null,
@@ -476,9 +512,15 @@ async function attachEntityChannels(
       slug: r.slug,
       relativePath: r.relative_path ?? null,
       website: body?.website ?? r.website,
-      email: body?.email ?? null,
-      channels: body ? channels.filter((c) => c.body_id === body.id).map(({ body_id: _body_id, ...c }) => c) : [],
+      email: ownEmail ?? body?.email ?? null,
+      channels:
+        own.length > 0
+          ? own
+          : body
+            ? channels.filter((c) => c.body_id === body.id).map(({ body_id: _body_id, ...c }) => c)
+            : [],
       editTarget: body ? { table: "bodies", id: body.id } : { table: "jurisdictions", id: r.jurisdiction_id },
+      channelEditTarget: body && !useOwn ? { table: "bodies", id: body.id } : { table: "jurisdictions", id: r.jurisdiction_id },
       updatedAt: (() => {
         const maxBody = maxBodyUpdatedAt.get(r.jurisdiction_id);
         return (maxBody && maxBody > r.updated_at ? maxBody : r.updated_at).toISOString();
@@ -673,6 +715,7 @@ async function loadEntityPayloadUncached(pool: Pool, jurisdictionId: string): Pr
     id: string;
     name: string;
     website: string | null;
+    email: string | null;
     policy_url: string | null;
     budget_url: string | null;
     calendar_url: string | null;
@@ -687,7 +730,7 @@ async function loadEntityPayloadUncached(pool: Pool, jurisdictionId: string): Pr
     has_active_government: boolean | null;
     profile_code: string;
   }>(
-    `select j.id, j.name, j.website, j.policy_url, j.budget_url, j.calendar_url, j.legislative_districts_url, j.verification, j.origin,
+    `select j.id, j.name, j.website, j.email, j.policy_url, j.budget_url, j.calendar_url, j.legislative_districts_url, j.verification, j.origin,
             tc.code as concept, cp.local_name, cp.local_abbrev,
             j.attributes->>'slug' as slug, j.updated_at, cp.has_active_government, p.code as profile_code
        from jurisdictions j
@@ -715,6 +758,7 @@ async function loadEntityPayloadUncached(pool: Pool, jurisdictionId: string): Pr
     govBodyMaxUpdatedAt && govBodyMaxUpdatedAt > jurisdiction.updated_at ? govBodyMaxUpdatedAt : jurisdiction.updated_at;
 
   const allBodies = await loadBodies(pool, jurisdictionId);
+  const jurisdictionChannels = await loadOwnChannels(pool, [jurisdictionId]);
   // The chief executive (Governor/County Executive/Mayor) is its own
   // top-level governmental body, split out from the legislative one it'd
   // otherwise be lumped into under "governing body" — see body_categories
@@ -725,7 +769,12 @@ async function loadEntityPayloadUncached(pool: Pool, jurisdictionId: string): Pr
   const chiefExecutiveIds = new Set(chiefExecutiveInternal.map((b) => b.id));
   const governingBodyInternal = allBodies.filter((b) => b.isGovernmental && !b.parentBodyId && b.category !== "chief_executive");
   const governingBodyIds = new Set(governingBodyInternal.map((b) => b.id));
-  const committeesInternal = allBodies.filter((b) => b.parentBodyId && governingBodyIds.has(b.parentBodyId));
+  // A department may be attached under the governing body (parent_body_id)
+  // but is listed in its own section, not as a committee of it.
+  const committeesInternal = allBodies.filter(
+    (b) => b.parentBodyId && governingBodyIds.has(b.parentBodyId) && b.category !== "department",
+  );
+  const departmentsInternal = allBodies.filter((b) => b.category === "department");
   const advisoryBoardsInternal = allBodies.filter(
     (b) => b.category === "advisory" && (!b.parentBodyId || chiefExecutiveIds.has(b.parentBodyId)),
   );
@@ -742,6 +791,7 @@ async function loadEntityPayloadUncached(pool: Pool, jurisdictionId: string): Pr
     ...chiefExecutiveInternal.map((b) => b.committeesUrl),
     ...advisoryBoardsInternal.map((b) => b.sourceUrl),
   ]);
+  const departmentsSource = firstSourceLink(departmentsInternal.map((b) => b.sourceUrl));
 
   const { rows: withinChildren } = await pool.query<{
     jurisdiction_id: string;
@@ -877,6 +927,8 @@ async function loadEntityPayloadUncached(pool: Pool, jurisdictionId: string): Pr
       policyUrl: jurisdiction.policy_url,
       budgetUrl: jurisdiction.budget_url,
       calendarUrl: jurisdiction.calendar_url,
+      email: jurisdiction.email,
+      channels: jurisdictionChannels.get(jurisdictionId) ?? [],
       hasActiveGovernment: jurisdiction.has_active_government ?? false,
       hasSevereFriction: frictions.some((a) => a.severity === "severe"),
       verification: jurisdiction.verification,
@@ -894,6 +946,8 @@ async function loadEntityPayloadUncached(pool: Pool, jurisdictionId: string): Pr
     committeesLabel,
     advisoryBoards: advisoryBoardsInternal.map(toBodyInfo),
     advisoryBoardsSource,
+    departments: departmentsInternal.map(toBodyInfo),
+    departmentsSource,
     subdivisions,
     subdivisionsSource,
     subdivisionsLabel: subdivisionsConfig.show ? subdivisionsConfig.label : null,

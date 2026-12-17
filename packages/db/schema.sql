@@ -168,6 +168,7 @@ create table jurisdictions (
   profile_id smallint not null references profiles(id),
   concept_id smallint not null references type_concepts(id),
   website    text,
+  email      text,                      -- general contact address (bodies.email's counterpart)
   -- Authoritative page publishing this jurisdiction's code/local laws (a
   -- Municode/eCode360 instance, most commonly) — see bodies.committees_url
   -- below for the analogous pattern. Promoted from a candidate_links vendor
@@ -558,9 +559,15 @@ create trigger trg_roles_capacity
 -- ---------------------------------------------------------------------------
 -- Channels (many-to-one with bodies). Records presence AND verified absence.
 -- ---------------------------------------------------------------------------
+-- A channel belongs to a jurisdiction (body_id null — e.g. a village-wide
+-- Facebook page or newsletter) or to one of its bodies (body_id set).
+-- jurisdiction_id is always set; the composite FK keeps it equal to the body's.
+alter table bodies add constraint bodies_id_jurisdiction_key unique (id, jurisdiction_id);
+
 create table channels (
   id        uuid primary key default gen_random_uuid(),
-  body_id   uuid not null references bodies(id) on delete cascade,
+  jurisdiction_id uuid not null references jurisdictions(id) on delete cascade,
+  body_id   uuid,
   kind      channel_kind not null,
   status    channel_status not null default 'unknown',  -- present|absent|unknown
   platform  text,                        -- 'facebook_page','newsletter','slack','discord'…
@@ -574,8 +581,23 @@ create table channels (
   created_at   timestamptz not null default now(),
   updated_by   uuid references users(id),
   updated_at   timestamptz not null default now(),
-  check (status <> 'present' or url is not null)  -- present must have a url
+  check (status <> 'present' or url is not null),  -- present must have a url
+  foreign key (body_id, jurisdiction_id) references bodies (id, jurisdiction_id) on delete cascade
 );
+
+-- Fill jurisdiction_id from the body when an insert only names the body.
+create or replace function channels_fill_jurisdiction() returns trigger
+language plpgsql as $$
+begin
+  if new.jurisdiction_id is null and new.body_id is not null then
+    select jurisdiction_id into new.jurisdiction_id from bodies where id = new.body_id;
+  end if;
+  return new;
+end $$;
+
+create trigger trg_channels_0_fill_jurisdiction
+  before insert on channels
+  for each row execute function channels_fill_jurisdiction();
 
 -- ---------------------------------------------------------------------------
 -- Products + adoptions (your Tools / BodyTools). The adoption row is the dataset.
@@ -745,6 +767,9 @@ create table candidate_links (
   guessed_platform  text,               -- 'facebook_group','substack','discord'…
   guessed_kind      channel_kind,       -- classifier's B/C guess (nullable)
   guessed_body_name text,               -- set when the link looks like an affiliated group
+  -- body_categories.code the review UI should preselect for a 'board' candidate
+  -- (currently only 'department'); null = no opinion. See migration 0005.
+  guessed_body_category text,
   -- Set instead of guessed_body_name when the name contains "district"
   -- (school/fire/sewer/water/etc.) — these are their own jurisdictions
   -- (type_concepts.level='special_district'), commonly disjoint from or
@@ -840,6 +865,7 @@ create index idx_seats_body          on seats(body_id);
 create index idx_roles_seat          on roles(seat_id);
 create index idx_roles_official      on roles(official_id);
 create index idx_channels_body       on channels(body_id);
+create index idx_channels_jurisdiction on channels(jurisdiction_id);
 create index idx_adoptions_body      on adoptions(body_id);
 create index idx_adoptions_jurisdiction on adoptions(jurisdiction_id);
 create index idx_adoptions_product   on adoptions(product_id);
@@ -1047,7 +1073,9 @@ language sql stable as $$
     when 'jurisdiction_identifiers' then (p_row->>'jurisdiction_id')::uuid
     when 'bodies'                   then (p_row->>'jurisdiction_id')::uuid
     when 'seats'    then (select jurisdiction_id from bodies where id = (p_row->>'body_id')::uuid)
-    when 'channels' then (select jurisdiction_id from bodies where id = (p_row->>'body_id')::uuid)
+    when 'channels' then coalesce(
+                           (p_row->>'jurisdiction_id')::uuid,
+                           (select jurisdiction_id from bodies where id = (p_row->>'body_id')::uuid))
     when 'body_texts'       then (select jurisdiction_id from bodies where id = (p_row->>'body_id')::uuid)
     when 'body_memberships' then (select jurisdiction_id from bodies where id = (p_row->>'body_id')::uuid)
     when 'adoptions'then (p_row->>'jurisdiction_id')::uuid

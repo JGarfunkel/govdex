@@ -57,11 +57,9 @@ export function ChannelGlyphs({
 }: {
   email?: string | null;
   channels: ChannelInfo[];
-  // Where an edit writes to. Body-backed rows (chief executive / governing
-  // body / committees / advisory boards, and jurisdiction-backed rows with a
-  // governing body) get email + channel edits; a jurisdiction with no
-  // governing body has no email/channels table row to anchor an edit on —
-  // see EditTarget in geoTypes.ts.
+  // Where an edit writes to: a body (its own email/channels) or a
+  // jurisdiction (its own, separate from any body's) — see EditTarget in
+  // geoTypes.ts.
   editTarget?: EditTarget;
   // Drop the community platforms (Discord, Slack) — general-purpose
   // governments (state/county/municipality) are unlikely to have them.
@@ -69,9 +67,9 @@ export function ChannelGlyphs({
 }) {
   const { idToken } = useAuth();
   const canEdit = useCanEdit();
-  const editableBodyOnly = canEdit && editTarget?.table === "bodies";
+  const editable = canEdit && !!editTarget;
 
-  async function proposeField(table: "bodies", column: "email", newValue: string | null) {
+  async function proposeField(table: "bodies" | "jurisdictions", column: "email", newValue: string | null) {
     return govdexFetchJson<{ revisionId: string; applied: boolean }>("/propose", {
       method: "POST",
       idToken: idToken ?? undefined,
@@ -90,7 +88,10 @@ export function ChannelGlyphs({
       ? { status: "present", url: newValue, platform: existing?.platform ?? platform }
       : { status: "absent", url: null };
     if (!existing) {
-      diff.body_id = editTarget!.id;
+      // A jurisdiction-owned channel carries jurisdiction_id and no body_id;
+      // a body-owned one names its body (the server derives its jurisdiction).
+      if (editTarget!.table === "bodies") diff.body_id = editTarget!.id;
+      else diff.jurisdiction_id = editTarget!.id;
       diff.kind = "broadcast";
     }
     return govdexFetchJson<{ revisionId: string; applied: boolean }>("/propose", {
@@ -108,12 +109,12 @@ export function ChannelGlyphs({
         color="#5a686e"
         href={email ? `mailto:${email}` : null}
         edit={
-          editableBodyOnly ? { value: email ?? null, kind: "email", save: (v) => proposeField("bodies", "email", v) } : undefined
+          editable ? { value: email ?? null, kind: "email", save: (v) => proposeField(editTarget!.table, "email", v) } : undefined
         }
       />
       <span className="glyph-divider" aria-hidden="true" />
       {PLATFORM_GROUPS.filter((g) => !(hideCommunity && COMMUNITY_KEYS.has(g.key))).map((group) => {
-        const channel = channels.find(
+        const channel = (channels ?? []).find(
           (c) => c.platform && group.platforms.includes(c.platform) && c.status === "present" && c.url,
         );
         return (
@@ -124,7 +125,7 @@ export function ChannelGlyphs({
             color={group.color}
             href={channel?.url ?? null}
             edit={
-              editableBodyOnly
+              editable
                 ? { value: channel?.url ?? null, kind: "url", save: (v) => proposeChannel(channel, group.platforms[0], v) }
                 : undefined
             }

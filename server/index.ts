@@ -64,6 +64,11 @@ app.get("/representing.html", (_req, res) => {
   res.sendFile(path.resolve(process.cwd(), "client", "representing.html"));
 });
 
+// site-wide favicon, served at the root regardless of which sub-app owns the page
+app.get("/favicon.ico", (_req, res) => {
+  res.sendFile(path.resolve(process.cwd(), "client", "favicon.ico"));
+});
+
 (async () => {
   try {
     console.log("Starting server...");

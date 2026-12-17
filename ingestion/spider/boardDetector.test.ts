@@ -191,6 +191,13 @@ describe("guessBoard — department/agency shape", () => {
     expect(guessBoard("Recreation Dept.")).toEqual({ name: "Recreation Dept.", kind: "department" });
   });
 
+  it("treats 'Budget Department' as the budget page, not a department body", () => {
+    expect(guessBoard("Budget Department")).toBeNull();
+    expect(guessBoard("Budget Office")).toBeNull();
+    expect(guessBoard("Office of Budget")).toBeNull();
+    expect(guessBoard("Budget Review Department")).not.toBeNull();
+  });
+
   it("recognizes 'Department of X' names", () => {
     expect(guessBoard("Department of Public Works")).toEqual({ name: "Department of Public Works", kind: "department" });
     expect(guessBoard("Office of Emergency Management")).toEqual({

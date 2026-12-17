@@ -44,7 +44,7 @@ export function EntityList({ items, basePath }: { items: EntityRef[]; basePath: 
               <ChannelGlyphs
                 email={item.email}
                 channels={item.channels}
-                editTarget={item.editTarget}
+                editTarget={item.channelEditTarget}
                 hideCommunity={isGeneralGov}
               />
             </span>

@@ -182,6 +182,29 @@ const BOARDS_HUB_PATTERN = /\bboards?\b|\bcommittees?\b|\bcommissions?\b/i;
 // flyout is populated client-side and invisible to a plain HTML fetch.
 const GOV_HUB_PATTERN = /\bgovernment\b/i;
 
+// The "Departments" hub — the nav item whose page lists the jurisdiction's
+// administrative units (where its professional staff work). Unlike
+// BOARDS_HUB_PATTERN this is anchored to the WHOLE anchor text and plural-only:
+// findLinkByText takes the first match, and "Police Department" / "Department
+// Directory" / "Office Hours" are leaf links, not the hub. Accepts "Departments",
+// "Town Departments", "Departments & Agencies", "Departments and Offices".
+const DEPARTMENT_WORD = "(?:departments|offices|agencies|divisions)";
+const DEPARTMENTS_HUB_PATTERN = new RegExp(
+  `^\\s*(?:(?:town|city|village|county)\\s+)?${DEPARTMENT_WORD}(?:\\s*(?:,|&|and)\\s*${DEPARTMENT_WORD})*\\s*$`,
+  "i",
+);
+
+// Whether anchor text is a departments hub label (see pattern above) — used to
+// tell a "Departments" index link apart from a "Boards & Committees" one when
+// the general link sweep (not the dedicated hub search) turns it up.
+export function isDepartmentsHubText(text: string | null | undefined): boolean {
+  return !!text && DEPARTMENTS_HUB_PATTERN.test(text);
+}
+
+export function findDepartmentsHubLink(pageUrl: string, html: string): string | null {
+  return findLinkByText(pageUrl, html, DEPARTMENTS_HUB_PATTERN);
+}
+
 export function findHubLink(pageUrl: string, html: string): string | null {
   return findLinkByText(pageUrl, html, HUB_LINK_PATTERN);
 }

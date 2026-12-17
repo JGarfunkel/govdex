@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRefreshAfterEdit } from "./useRefreshAfterEdit";
-import type { ChannelKind } from "@govdex/shared";
+import { guessCoreBodyCategory, type ChannelKind } from "@govdex/shared";
 import { useAuth } from "./AuthProvider";
 import { useCanEdit } from "./JurisdictionEditContext";
 import { govdexFetchJson } from "../lib/api";
@@ -21,6 +21,7 @@ interface Candidate {
   guessed_platform: string | null;
   guessed_kind: ChannelKind | null;
   guessed_body_name: string | null;
+  guessed_body_category: string | null;
   guessed_jurisdiction_name: string | null;
   guessed_vendor: string | null;
   guessed_function: string | null;
@@ -83,6 +84,10 @@ type PromoteKind =
 function promoteKind(c: Candidate): PromoteKind | null {
   if (c.link_type === "channel") return "channel";
   if (c.link_type === "board") return "body";
+  // A departments hub is not a boards & committees page, and has no column to
+  // be promoted onto (committeesUrl would overwrite the real one) — it stays
+  // informational; its department links are the promotable finds.
+  if (isDepartmentsHub(c)) return null;
   if (c.link_type === "index") return "committeesUrl";
   if (c.link_type === "vendor" && c.guessed_function === "code_publishing") return "policyUrl";
   if (c.link_type === "budget") return "budgetUrl";
@@ -111,10 +116,28 @@ const PROMOTE_LABELS: Record<PromoteKind, string> = {
   legistarApiUrl: "Promote as Legistar API",
 };
 
-const GROUP_ORDER: { type: LinkType; label: string }[] = [
+// Candidates are grouped by link_type, except that departments split off from
+// the two types they share with boards/committees: a department find is a
+// 'board' row, and a departments hub is an 'index' row, both tagged
+// guessed_body_category='department'.
+type GroupKey = LinkType | "department" | "department_index";
+
+function isDepartmentsHub(c: Candidate): boolean {
+  return c.link_type === "index" && c.guessed_body_category === "department";
+}
+
+function groupOf(c: Candidate): GroupKey {
+  if (c.link_type === "board" && c.guessed_body_category === "department") return "department";
+  if (isDepartmentsHub(c)) return "department_index";
+  return c.link_type;
+}
+
+const GROUP_ORDER: { type: GroupKey; label: string }[] = [
   { type: "channel", label: "Social & newsletter channels" },
   { type: "board", label: "Boards & committees" },
+  { type: "department", label: "Departments" },
   { type: "index", label: "Directory/index pages" },
+  { type: "department_index", label: "Departments directory pages" },
   { type: "agenda", label: "Committee agendas" },
   { type: "minutes", label: "Committee minutes" },
   { type: "agenda_minutes", label: "Committee agendas & minutes" },
@@ -140,11 +163,21 @@ export function SpiderCandidates({ jurisdictionId, bodies, bodyId }: { jurisdict
   const canEdit = useCanEdit();
   const [candidates, setCandidates] = useState<Candidate[] | null>(null);
   const [categories, setCategories] = useState<CategoryOption[]>([]);
+  // The category a board candidate starts on. A "Mayor's Office"/"City Council"
+  // find is the jurisdiction's own top-level body, so the name decides first;
+  // then the spider's guess (a department link guesses 'department'); and
+  // otherwise 'advisory' — never just the first entry of the alphabetised
+  // category list, which silently made every unguessed find an advisory board.
+  const defaultCategory = (c: Candidate, fallback = "advisory"): string => {
+    const name = nameChoice[c.id] ?? c.guessed_body_name ?? c.title ?? "";
+    const wanted = guessCoreBodyCategory(name) ?? c.guessed_body_category ?? fallback;
+    return categories.find((cat) => cat.code === wanted)?.code ?? categories[0]?.code ?? fallback;
+  };
   const [functions, setFunctions] = useState<FunctionOption[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [bulkBusy, setBulkBusy] = useState<LinkType | null>(null);
+  const [bulkBusy, setBulkBusy] = useState<GroupKey | null>(null);
 
   const [bodyChoice, setBodyChoice] = useState<Record<string, string>>({});
   const [categoryChoice, setCategoryChoice] = useState<Record<string, string>>({});
@@ -202,6 +235,11 @@ export function SpiderCandidates({ jurisdictionId, bodies, bodyId }: { jurisdict
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let wasActive = false; // tracked locally, not via React state — avoids a stale closure across setTimeout ticks
+    // "<id>:<status>" of the latest job at the previous tick (undefined before
+    // the first tick). A short crawl can start and finish between two idle
+    // polls, so we never observe it active; comparing against this still
+    // catches that a job we hadn't seen finished.
+    let lastSeen: string | undefined;
 
     async function poll() {
       try {
@@ -213,9 +251,13 @@ export function SpiderCandidates({ jurisdictionId, bodies, bodyId }: { jurisdict
         setLastJob(latest);
         const stillActive = Boolean(latest && (latest.status === "queued" || latest.status === "running"));
         setActiveJob(stillActive ? latest : null);
-        if (wasActive && !stillActive) {
+        const seen = latest ? `${latest.id}:${latest.status}` : "";
+        const finished = Boolean(latest && (latest.status === "done" || latest.status === "error"));
+        if (!stillActive && ((wasActive) || (lastSeen !== undefined && lastSeen !== seen && finished))) {
           reload(); // a job just finished — pick up whatever it found
+          void refreshAfterEdit(); // and whatever it changed on the page itself (budget glyph, friction…)
         }
+        lastSeen = seen;
         wasActive = stillActive;
       } catch {
         // best-effort status only; the candidates list below is authoritative
@@ -228,7 +270,7 @@ export function SpiderCandidates({ jurisdictionId, bodies, bodyId }: { jurisdict
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [canEdit, idToken, jurisdictionId, reload]);
+  }, [canEdit, idToken, jurisdictionId, reload, refreshAfterEdit]);
 
   if (!canEdit) return null;
   if ((!candidates || candidates.length === 0) && (!activeJob || bodyId)) return null;
@@ -238,8 +280,9 @@ export function SpiderCandidates({ jurisdictionId, bodies, bodyId }: { jurisdict
     try {
       const kind = promoteKind(c);
       if (kind === "channel") {
-        const bodyId = bodyChoice[c.id] ?? c.source_body_id ?? bodies[0]?.id;
-        if (!bodyId) throw new Error("no body to attach this channel to");
+        // "" = the jurisdiction's own channel; otherwise a body's. A crawl scoped
+        // to one body defaults to that body, anything else to the jurisdiction.
+        const bodyId = (bodyChoice[c.id] ?? c.source_body_id ?? "") || undefined;
         await govdexFetchJson(`/candidates/${c.id}/promote`, {
           method: "POST",
           idToken: idToken ?? undefined,
@@ -257,13 +300,13 @@ export function SpiderCandidates({ jurisdictionId, bodies, bodyId }: { jurisdict
           body: JSON.stringify({
             promoteAs: "body",
             jurisdictionId,
-            categoryCode: categoryChoice[c.id] ?? categories[0]?.code ?? "advisory",
+            categoryCode: categoryChoice[c.id] ?? defaultCategory(c),
             name: nameChoice[c.id] ?? c.guessed_body_name ?? c.title ?? c.target_url,
           }),
         });
       } else if (kind === "committeesUrl") {
         const bodyId = bodyChoice[c.id] ?? c.source_body_id ?? bodies[0]?.id;
-        if (!bodyId) throw new Error("no body to attach this boards & committees page to");
+        if (!bodyId) throw new Error("this jurisdiction has no bodies yet — promote or add a body first, then attach this boards & committees page");
         await govdexFetchJson(`/candidates/${c.id}/promote`, {
           method: "POST",
           idToken: idToken ?? undefined,
@@ -289,7 +332,7 @@ export function SpiderCandidates({ jurisdictionId, bodies, bodyId }: { jurisdict
         });
       } else if (kind === "agendaUrl" || kind === "minutesUrl" || kind === "agendaMinutesUrl") {
         const bodyId = bodyChoice[c.id] ?? c.guessed_target_body_id ?? c.source_body_id ?? bodies[0]?.id;
-        if (!bodyId) throw new Error("no body to attach this meeting-record page to");
+        if (!bodyId) throw new Error("this jurisdiction has no bodies yet — promote or add a body first, then attach this meeting-record page");
         await govdexFetchJson(`/candidates/${c.id}/promote`, {
           method: "POST",
           idToken: idToken ?? undefined,
@@ -329,11 +372,11 @@ export function SpiderCandidates({ jurisdictionId, bodies, bodyId }: { jurisdict
     }
   }
 
-  async function promoteAll(type: LinkType) {
+  async function promoteAll(type: GroupKey) {
     setError(null);
     setResult(null);
     setBulkBusy(type);
-    const targets = (candidates ?? []).filter((c) => c.link_type === type && promoteKind(c) !== null);
+    const targets = (candidates ?? []).filter((c) => groupOf(c) === type && promoteKind(c) !== null);
     let ok = 0;
     for (const c of targets) {
       if (await promoteOne(c)) ok++;
@@ -460,7 +503,7 @@ export function SpiderCandidates({ jurisdictionId, bodies, bodyId }: { jurisdict
       {error && <p className="warning">{error}</p>}
       {result && <p className="entity-meta">{result}</p>}
       {GROUP_ORDER.map(({ type, label }) => {
-        const group = (candidates ?? []).filter((c) => c.link_type === type);
+        const group = (candidates ?? []).filter((c) => groupOf(c) === type);
         if (group.length === 0) return null;
         const promotableCount = group.filter((c) => promoteKind(c) !== null).length;
         return (
@@ -499,7 +542,8 @@ export function SpiderCandidates({ jurisdictionId, bodies, bodyId }: { jurisdict
                               ? `${c.guessed_vendor ?? "?"} API — boards & seats`
                               : `${c.guessed_vendor ?? "?"} / ${c.guessed_function ?? "?"}`)}
                         {c.link_type === "district" && "special district — match or create its jurisdiction below"}
-                        {c.link_type === "index" && "boards & committees hub — promote onto a body's listing page"}
+                        {isDepartmentsHub(c) && "departments hub — its department links are listed under Departments"}
+                        {c.link_type === "index" && !isDepartmentsHub(c) && "boards & committees hub — promote onto a body's listing page"}
                         {(c.link_type === "agenda" || c.link_type === "minutes" || c.link_type === "agenda_minutes") &&
                           (c.guessed_body_name
                             ? `${c.link_type.replace("_", " & ")} for "${c.guessed_body_name}"`
@@ -509,22 +553,21 @@ export function SpiderCandidates({ jurisdictionId, bodies, bodyId }: { jurisdict
 
                     {c.link_type === "channel" && (
                       <span className="spider-candidate-form">
-                        {bodies.length > 1 && (
-                          <select
-                            value={bodyChoice[c.id] ?? c.source_body_id ?? bodies[0]?.id ?? ""}
-                            onChange={(e) => setBodyChoice((cur) => ({ ...cur, [c.id]: e.target.value }))}
-                          >
-                            {bodies.map((b) => (
-                              <option key={b.id} value={b.id}>
-                                {b.name}
-                              </option>
-                            ))}
-                          </select>
-                        )}
+                        <select
+                          value={bodyChoice[c.id] ?? c.source_body_id ?? ""}
+                          onChange={(e) => setBodyChoice((cur) => ({ ...cur, [c.id]: e.target.value }))}
+                        >
+                          <option value="">Whole jurisdiction</option>
+                          {bodies.map((b) => (
+                            <option key={b.id} value={b.id}>
+                              {b.name}
+                            </option>
+                          ))}
+                        </select>
                       </span>
                     )}
 
-                    {c.link_type === "board" && c.source_body_id && (
+                    {c.link_type === "board" && (
                       <span className="spider-candidate-form">
                         <input
                           type="text"
@@ -532,7 +575,7 @@ export function SpiderCandidates({ jurisdictionId, bodies, bodyId }: { jurisdict
                           onChange={(e) => setNameChoice((cur) => ({ ...cur, [c.id]: e.target.value }))}
                         />
                         <select
-                          value={categoryChoice[c.id] ?? categories[0]?.code ?? ""}
+                          value={categoryChoice[c.id] ?? defaultCategory(c)}
                           onChange={(e) => setCategoryChoice((cur) => ({ ...cur, [c.id]: e.target.value }))}
                         >
                           {categories.map((cat) => (
@@ -544,7 +587,7 @@ export function SpiderCandidates({ jurisdictionId, bodies, bodyId }: { jurisdict
                       </span>
                     )}
 
-                    {c.link_type === "index" && bodies.length > 1 && (
+                    {c.link_type === "index" && !isDepartmentsHub(c) && bodies.length > 1 && (
                       <span className="spider-candidate-form">
                         <select
                           value={bodyChoice[c.id] ?? c.source_body_id ?? bodies[0]?.id ?? ""}

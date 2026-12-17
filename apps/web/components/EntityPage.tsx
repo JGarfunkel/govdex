@@ -6,6 +6,8 @@ import { ChannelGlyphs } from "./ChannelGlyphs";
 import { EntityList } from "./EntityList";
 import { HeaderWebsite } from "./HeaderWebsite";
 import { SpiderCandidates } from "./SpiderCandidates";
+import { AddCoreBody } from "./AddCoreBody";
+import { RemoveBody } from "./RemoveBody";
 import { Friction } from "./Friction";
 import { AdoptionsCard } from "./AdoptionsCard";
 import { JurisdictionEditors } from "./JurisdictionEditors";
@@ -39,6 +41,8 @@ export function EntityPage({
     committeesLabel,
     advisoryBoards,
     advisoryBoardsSource,
+    departments,
+    departmentsSource,
     subdivisions,
     subdivisionsSource,
     subdivisionsLabel,
@@ -53,7 +57,7 @@ export function EntityPage({
   // SpiderCandidates, which defaults to a candidate's own source_body_id
   // (when the crawl was scoped to that body) and falls back to the first
   // entry here otherwise.
-  const allBodies = [...chiefExecutive, ...governingBody, ...committees, ...advisoryBoards].map((b) => ({ id: b.id, name: b.name }));
+  const allBodies = [...chiefExecutive, ...governingBody, ...committees, ...advisoryBoards, ...departments].map((b) => ({ id: b.id, name: b.name }));
 
   return (
     <JurisdictionEditProvider jurisdictionId={jurisdiction.id}>
@@ -79,6 +83,19 @@ export function EntityPage({
           calendarUrl={jurisdiction.calendarUrl}
           hasActiveGovernment={jurisdiction.hasActiveGovernment}
         />
+        {/* The jurisdiction's own contact email and channels — separate from
+            any body's, which are listed with each body below. */}
+        <span className="entity-glyph-rows">
+          <ChannelGlyphs
+            email={jurisdiction.email}
+            channels={jurisdiction.channels}
+            editTarget={{ table: "jurisdictions", id: jurisdiction.id }}
+          />
+          <span className="glyph-divider" aria-hidden="true" />
+          {/* Capabilities belong to the jurisdiction (it licenses the tools),
+              not to its executive or governing body. */}
+          <CapabilityGlyphs category="chief_executive" adoptions={adoptions.filter((a) => !a.bodyId)} />
+        </span>
         <p className="entity-meta">
           Last updated{" "}
           {new Date(jurisdiction.updatedAt).toLocaleDateString("en-US", {
@@ -99,7 +116,12 @@ export function EntityPage({
       <SpiderCandidates jurisdictionId={jurisdiction.id} bodies={allBodies} />
 
       <section className="entity-plain">
-        {chiefExecutive.length === 0 && <p className="field-blank">No chief executive recorded.</p>}
+        {chiefExecutive.length === 0 && (
+          <p className="field-blank">
+            No chief executive recorded.{" "}
+            <AddCoreBody jurisdictionId={jurisdiction.id} categoryCode="chief_executive" />
+          </p>
+        )}
         <ul className="entity-list">
           {chiefExecutive.map((b) => (
             <li key={b.id}>
@@ -116,8 +138,6 @@ export function EntityPage({
                 />
                 <span className="glyph-divider" aria-hidden="true" />
                 <ChannelGlyphs email={b.email} channels={b.channels} editTarget={{ table: "bodies", id: b.id }} />
-                <span className="glyph-divider" aria-hidden="true" />
-                <CapabilityGlyphs category={b.category} adoptions={b.adoptions} />
               </span>
             </li>
           ))}
@@ -125,7 +145,12 @@ export function EntityPage({
       </section>
 
       <section className="entity-plain">
-        {governingBody.length === 0 && <p className="field-blank">No governing body recorded.</p>}
+        {governingBody.length === 0 && (
+          <p className="field-blank">
+            No governing body recorded.{" "}
+            <AddCoreBody jurisdictionId={jurisdiction.id} categoryCode="official_elected" />
+          </p>
+        )}
         <ul className="entity-list">
           {governingBody.map((b) => (
             <li key={b.id}>
@@ -145,8 +170,6 @@ export function EntityPage({
                 />
                 <span className="glyph-divider" aria-hidden="true" />
                 <ChannelGlyphs email={b.email} channels={b.channels} editTarget={{ table: "bodies", id: b.id }} />
-                <span className="glyph-divider" aria-hidden="true" />
-                <CapabilityGlyphs category={b.category} adoptions={b.adoptions} />
               </span>
             </li>
           ))}
@@ -203,6 +226,7 @@ export function EntityPage({
                   <span className="glyph-divider" aria-hidden="true" />
                   <CapabilityGlyphs category={b.category} adoptions={b.adoptions} />
                 </span>
+                <RemoveBody bodyId={b.id} name={b.name} />
               </li>
             ))}
           </ul>
@@ -233,6 +257,37 @@ export function EntityPage({
                 <span className="glyph-divider" aria-hidden="true" />
                 <CapabilityGlyphs category={b.category} adoptions={b.adoptions} />
               </span>
+              <RemoveBody bodyId={b.id} name={b.name} />
+            </li>
+          ))}
+        </ul>
+      </AccordionSection>
+
+      <AccordionSection title="Departments" count={departments.length} source={departmentsSource}>
+        {departments.length === 0 && <p className="field-blank">No departments recorded.</p>}
+        <ul className="entity-list">
+          {departments.map((b) => (
+            <li key={b.id}>
+              <Link href={`/bodies/${b.id}`} className="entity-name">
+                {b.name}
+              </Link>
+              <span className="entity-glyph-rows">
+                <ResourceGlyphs
+                  website={b.website}
+                  agendaUrl={b.agendaUrl}
+                  minutesUrl={b.minutesUrl}
+                  showProjects
+                  showMembers
+                  memberCount={b.memberCount}
+                  membersHref={`/bodies/${b.id}`}
+                  editTarget={{ table: "bodies", id: b.id }}
+                />
+                <span className="glyph-divider" aria-hidden="true" />
+                <ChannelGlyphs email={b.email} channels={b.channels} editTarget={{ table: "bodies", id: b.id }} />
+                <span className="glyph-divider" aria-hidden="true" />
+                <CapabilityGlyphs category={b.category} adoptions={b.adoptions} />
+              </span>
+              <RemoveBody bodyId={b.id} name={b.name} />
             </li>
           ))}
         </ul>
@@ -263,7 +318,7 @@ export function EntityPage({
               <span className="entity-glyph-rows">
                 <ResourceGlyphs website={e.website} editTarget={e.editTarget} isJurisdiction />
                 <span className="glyph-divider" aria-hidden="true" />
-                <ChannelGlyphs email={e.email} channels={e.channels} editTarget={e.editTarget} />
+                <ChannelGlyphs email={e.email} channels={e.channels} editTarget={e.channelEditTarget} />
               </span>
             </li>
           ))}

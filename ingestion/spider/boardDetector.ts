@@ -195,6 +195,15 @@ function isDepartmentShaped(text: string, departmentWords: string[]): boolean {
   return w.length >= 3 && dept.has(w[0]) && w[1] === "of";
 }
 
+// A department-shaped label whose subject is just "Budget": "Budget
+// Department", "Budget Office", "Office of Budget".
+function isBudgetLabel(text: string, departmentWords: string[]): boolean {
+  const w = words(stripTrailingParenthetical(text));
+  const dept = new Set(departmentWords.map((d) => d.toLowerCase()));
+  const rest = dept.has(w[w.length - 1]) ? w.slice(0, -1) : dept.has(w[0]) && w[1] === "of" ? w.slice(2) : w;
+  return rest.length === 1 && /^budgets?$/.test(rest[0]);
+}
+
 // Whether anchor text is a plural, hub-shaped phrase like "Boards and
 // Commissions" or "Boards & Committees" — every word in it a pluralized
 // name-word (never a single specific body's name) — rather than a name that
@@ -289,6 +298,10 @@ export function guessBoard(
     return NUMERIC_DATE_RE.test(text) ? null : { name: text, kind: "committee" };
   }
   if (isDepartmentShaped(text, departmentWords)) {
+    // "Budget Department" / "Office of Budget" is a city's budget page under a
+    // department-style label (boston.gov/departments/budget), not a body —
+    // decline so crawlSeed's looksLikeBudgetLink path can claim it.
+    if (isBudgetLabel(text, departmentWords)) return null;
     return NUMERIC_DATE_RE.test(text) ? null : { name: text, kind: "department" };
   }
   if (isIndexShaped(text, hints, departmentWords)) return { name: text, kind: "index" };

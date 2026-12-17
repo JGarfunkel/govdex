@@ -72,8 +72,8 @@ async function main() {
   // channels/bodies.website, which a scribe can set by hand with no
   // candidate_links row involved at all.
   const { rows: promoted } = await pool.query(
-    `select 'channels.url' as location, c.id::text as id, b.name as owner, j.name as jurisdiction_name
-       from channels c join bodies b on b.id = c.body_id join jurisdictions j on j.id = b.jurisdiction_id
+    `select 'channels.url' as location, c.id::text as id, coalesce(b.name, j.name) as owner, j.name as jurisdiction_name
+       from channels c left join bodies b on b.id = c.body_id join jurisdictions j on j.id = c.jurisdiction_id
       where c.url = $1
      union all
      select 'bodies.website', b.id::text, b.name, j.name from bodies b join jurisdictions j on j.id = b.jurisdiction_id where b.website = $1

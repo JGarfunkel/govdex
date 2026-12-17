@@ -4,8 +4,8 @@ import { SiteHeader } from "../components/SiteHeader";
 import "./globals.css";
 
 export const metadata = {
-  title: "GovDex — NY Civic Transparency",
-  description: "Who represents each address in New York, and how reachable they are.",
+  title: "GovDex — Government Body Index across the U.S.",
+  description: "Who represents you everywhere - a crowdsourced project.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

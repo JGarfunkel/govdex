@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import { looksLikeBudgetLink, verifyBudgetPage } from "./budgetDetector";
 
 describe("looksLikeBudgetLink", () => {
+  it("matches a 'Budget Department' label", () => {
+    expect(looksLikeBudgetLink("https://example.gov/departments/budget", "Budget Department")).toBe(true);
+  });
+
   it("matches anchor text naming the budget document", () => {
     expect(looksLikeBudgetLink("https://example.gov/finance/x", "2026 Budget")).toBe(true);
     expect(looksLikeBudgetLink("https://example.gov/finance/x", "Adopted Budget")).toBe(true);
@@ -54,6 +58,11 @@ describe("verifyBudgetPage", () => {
       html: `<html><head><title>${currentYear} Adopted Budget -Town Council Letter of Transmittal</title></head></html>`,
     });
     await expect(verifyBudgetPage("https://example.gov/budget/", fetchPage)).resolves.toEqual({ kind: "confirmed" });
+  });
+
+  it("ignores a site-name suffix in the title", async () => {
+    const fetchPage = async () => ({ contentType: "text/html", html: "<html><head><title>Budget | Boston.gov</title></head></html>" });
+    await expect(verifyBudgetPage("https://example.gov/departments/budget", fetchPage)).resolves.toEqual({ kind: "confirmed" });
   });
 
   it("rejects a stale page shaped like neither a budget title nor naming the current year", async () => {

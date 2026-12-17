@@ -16,7 +16,9 @@ export async function withUser<T>(userId: string, fn: (client: PoolClient) => Pr
     const result = await fn(client);
     await client.query("commit");
     clearEntityPayloadCache(); // page payloads may now be stale
-    void requestRevalidate(); // ...and so may Next's cached pages
+    // ...and so may Next's cached pages. Awaited so the response (and the
+    // editor's following router.refresh()) can't beat the expiry. Never throws.
+    await requestRevalidate();
     return result;
   } catch (e) {
     await client.query("rollback");

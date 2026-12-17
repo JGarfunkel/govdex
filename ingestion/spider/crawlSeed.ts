@@ -1,6 +1,14 @@
 import type { getPool } from "@govdex/db";
 import { politeFetch, politeFetchWithType } from "./fetcher";
-import { runCascade, findHubLink, findBoardsHubLink, findGovHubLink, fetchHiddenSubmenuPage } from "./cascade";
+import {
+  runCascade,
+  findHubLink,
+  findBoardsHubLink,
+  findDepartmentsHubLink,
+  isDepartmentsHubText,
+  findGovHubLink,
+  fetchHiddenSubmenuPage,
+} from "./cascade";
 import { classifyLink, isMunicipalSocialProfile, handleNamesJurisdiction, extractAccountName } from "./classifier";
 import { classifyVendor } from "./vendorClassifier";
 import { guessBoard, boardSlugScore } from "./boardDetector";
@@ -12,6 +20,7 @@ import { looksLikeBudgetLink, verifyBudgetPage } from "./budgetDetector";
 import { hostnameIsDotCom } from "./tldDetector";
 import { normalizeUrl, ensureProtocol, sameHost } from "./urlMatch";
 import { isBlacklisted } from "./blacklist";
+import { guessCoreBodyCategory } from "@govdex/shared";
 
 const MAX_PAGES_PER_SEED = 40; // politeness cap on recursive board-hub crawling
 
@@ -53,6 +62,39 @@ async function recordIndexInMenuFriction(
     console.log(`    ! friction (index_in_menu_not_page): ${navOnlyNames.length} board(s) menu-only — ${navOnlyNames.join(", ")}`);
   } catch (err) {
     console.warn(`  failed to record index-in-menu finding for ${pageUrl}: ${err instanceof Error ? err.message : err}`);
+  }
+}
+
+// Whether the jurisdiction already has a non-PDF budget page on file: a
+// promoted budget_url, or a live (not rejected) budget candidate.
+async function hasHtmlBudget(pool: ReturnType<typeof getPool>, jurisdictionId: string | null): Promise<boolean> {
+  if (!jurisdictionId) return false;
+  const { rows } = await pool.query(
+    `select 1 from jurisdictions
+       where id = $1 and budget_url is not null and budget_url !~* '\\.pdf([?#]|$)'
+     union all
+     select 1 from candidate_links
+       where jurisdiction_id = $1 and link_type = 'budget' and status in ('new', 'promoted')
+         and target_url !~* '\\.pdf([?#]|$)'
+     limit 1`,
+    [jurisdictionId],
+  );
+  return rows.length > 0;
+}
+
+// An HTML budget page was found, so "budget is only published as a PDF" no
+// longer holds — close any open finding of that kind for the jurisdiction.
+async function resolveBudgetPdfFriction(pool: ReturnType<typeof getPool>, jurisdictionId: string | null): Promise<void> {
+  if (!jurisdictionId) return;
+  try {
+    const { rowCount } = await pool.query(
+      `update frictions set status = 'resolved', resolved_at = now()
+        where jurisdiction_id = $1 and pattern_type = 'budget_only_pdf' and status in ('new', 'confirmed')`,
+      [jurisdictionId],
+    );
+    if (rowCount) console.log(`    ✓ resolved ${rowCount} budget_only_pdf friction(s): HTML budget page found`);
+  } catch (err) {
+    console.warn(`  failed to resolve budget-PDF friction: ${err instanceof Error ? err.message : err}`);
   }
 }
 
@@ -118,6 +160,10 @@ interface CandidateRow {
   guessedPlatform?: string | null;
   guessedKind?: string | null;
   guessedBodyName?: string | null;
+  // body_categories.code the review UI should preselect — only ever set to
+  // 'department' (a guessBoard kind === "department" hit); null means "no
+  // opinion", not "committee", and the UI falls back to its own default.
+  guessedBodyCategory?: string | null;
   guessedJurisdictionName?: string | null;
   guessedVendor?: string | null;
   guessedFunction?: string | null;
@@ -130,15 +176,26 @@ interface CandidateRow {
 
 // Inserts one candidate_links row, reporting whether it was actually new
 // (vs. the on-conflict no-op for an already-known target_url) so callers can
-// count real discoveries, not just insert attempts.
+// count real discoveries, not just insert attempts. An unreviewed ('new') row
+// whose link_type the detectors now classify differently (e.g. a "Budget
+// Department" once guessed as a board, now a budget) is reclassified in place;
+// reviewed rows are never touched.
 async function insertCandidate(pool: ReturnType<typeof getPool>, row: CandidateRow): Promise<boolean> {
   const { rows } = await pool.query(
     `insert into candidate_links
        (jurisdiction_id, source_body_id, crawl_job_id, found_on_url, target_url, link_type, title,
         guessed_platform, guessed_kind, guessed_body_name, guessed_jurisdiction_name,
-        guessed_vendor, guessed_function, guessed_target_body_id, status)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
-     on conflict (jurisdiction_id, target_url) do nothing
+        guessed_vendor, guessed_function, guessed_target_body_id, status, guessed_body_category)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+     on conflict (jurisdiction_id, target_url) do update set
+       link_type = excluded.link_type, title = excluded.title,
+       guessed_platform = excluded.guessed_platform, guessed_kind = excluded.guessed_kind,
+       guessed_body_name = excluded.guessed_body_name, guessed_jurisdiction_name = excluded.guessed_jurisdiction_name,
+       guessed_vendor = excluded.guessed_vendor, guessed_function = excluded.guessed_function,
+       guessed_target_body_id = excluded.guessed_target_body_id, guessed_body_category = excluded.guessed_body_category,
+       status = excluded.status
+     where (candidate_links.status = 'new' and candidate_links.link_type <> excluded.link_type)
+        or (candidate_links.status = 'duplicate' and excluded.status = 'new' and excluded.link_type = 'budget')
      returning id`,
     [
       row.jurisdictionId,
@@ -156,6 +213,7 @@ async function insertCandidate(pool: ReturnType<typeof getPool>, row: CandidateR
       row.guessedFunction ?? null,
       row.guessedTargetBodyId ?? null,
       row.status ?? "new",
+      row.guessedBodyCategory ?? null,
     ],
   );
   return rows.length > 0;
@@ -233,13 +291,27 @@ async function reconcileBudget(
   targetUrl: string,
 ): Promise<"new" | "duplicate"> {
   if (!jurisdictionId) return "new";
-  const { rows } = await pool.query<{ status: string }>(
-    `select status from candidate_links
+  const { rows } = await pool.query<{ status: string; target_url: string }>(
+    `select status, target_url from candidate_links
        where jurisdiction_id = $1 and link_type = 'budget'
          and status <> 'rejected' and target_url <> $2`,
     [jurisdictionId, targetUrl],
   );
-  return rows.length === 0 ? "new" : "duplicate";
+  if (rows.length === 0) return "new";
+  const isPdf = (u: string) => /\.pdf(?:[?#]|$)/i.test(u);
+  // A PDF never displaces anything already on file.
+  if (isPdf(targetUrl)) return "duplicate";
+  // An HTML budget page beats PDFs: it's a duplicate only of another live
+  // (new/promoted) HTML page. Against PDFs alone — even a promoted one — it's
+  // offered as new so a scribe can swap it in, and unreviewed PDF candidates
+  // are folded away as duplicates of it.
+  if (rows.some((r) => (r.status === "new" || r.status === "promoted") && !isPdf(r.target_url))) return "duplicate";
+  await pool.query(
+    `update candidate_links set status = 'duplicate'
+       where jurisdiction_id = $1 and link_type = 'budget' and status = 'new' and target_url ~* '\\.pdf([?#]|$)'`,
+    [jurisdictionId],
+  );
+  return "new";
 }
 
 // A jurisdiction's site commonly links the same board twice (a nav item and a
@@ -283,18 +355,26 @@ async function reconcileBoard(
 // candidate per jurisdiction is enough for a scribe to triage; the link whose
 // URL slug best matches its own title (boardSlugScore) wins, ties keep the
 // existing row. Never demotes a status='promoted' row.
+//
+// Only compared against directories of the SAME kind: `bodyCategory` is null
+// for a boards & committees hub and 'department' for a departments hub (see
+// guessed_body_category). Without that, a jurisdiction's departments hub and
+// boards hub would be judged duplicates of each other and one would vanish
+// from the review queue.
 async function reconcileIndex(
   pool: ReturnType<typeof getPool>,
   jurisdictionId: string | null,
   targetUrl: string,
   title: string | null,
+  bodyCategory: string | null = null,
 ): Promise<"new" | "duplicate"> {
   if (!jurisdictionId) return "new";
   const { rows } = await pool.query<{ id: string; target_url: string; status: string; title: string | null }>(
     `select id, target_url, status, title from candidate_links
        where jurisdiction_id = $1 and link_type = 'index'
+         and guessed_body_category is not distinct from $3
          and status <> 'rejected' and status <> 'duplicate' and target_url <> $2`,
-    [jurisdictionId, targetUrl],
+    [jurisdictionId, targetUrl, bodyCategory],
   );
   if (rows.length === 0) return "new";
   if (rows.some((r) => r.status === "promoted")) return "duplicate";
@@ -443,7 +523,7 @@ export async function crawlSeed(
         )
       ).rows[0]?.local_name ?? null)
     : null;
-  // Channel URLs this jurisdiction's bodies already have on record (any
+  // Channel URLs this jurisdiction or its bodies already have on record (any
   // status — even 'unverified' means a human already entered it) — a hit
   // matching one of these is already registered, not a new find, so it
   // shouldn't clutter the scribe's triage queue. Loaded once per crawl like
@@ -452,7 +532,7 @@ export async function crawlSeed(
     ? new Set(
         (
           await pool.query<{ url: string }>(
-            `select c.url from channels c join bodies b on b.id = c.body_id where b.jurisdiction_id = $1 and c.url is not null`,
+            `select c.url from channels c where c.jurisdiction_id = $1 and c.url is not null`,
             [jurisdictionId],
           )
         ).rows.map((r) => normalizeUrl(r.url)),
@@ -516,6 +596,9 @@ export async function crawlSeed(
   let boardsHub = isBody ? null : findBoardsHubLink(seedUrl, html);
   if (boardsHub && looksLikeAlertLink(boardsHub)) boardsHub = null;
   let boardsHubFoundOn = seedUrl;
+  // The "Government" page, when the detour below fetched it — also searched
+  // for a "Departments" hub link afterwards.
+  let govPage: { url: string; html: string } | null = null;
   if (isBody) {
     console.log(`  board page: not looking for a boards & committees hub`);
   } else if (boardsHub) {
@@ -531,6 +614,7 @@ export async function crawlSeed(
       if (govHtml) {
         pages.push({ url: govHub, html: govHtml, depth: 0 });
         fetchedUrls.add(govHub);
+        govPage = { url: govHub, html: govHtml };
         boardsHub = findBoardsHubLink(govHub, govHtml);
         if (boardsHub && looksLikeAlertLink(boardsHub)) boardsHub = null;
         boardsHubFoundOn = govHub;
@@ -548,6 +632,9 @@ export async function crawlSeed(
   }
 
   let written = 0;
+  // How many of the 'board' finds were departments (kind 'department') — they
+  // share linkType 'board', so the per-type summary can't tell on its own.
+  let departmentsFound = 0;
   const found: Record<CandidateRow["linkType"], number> = {
     channel: 0,
     board: 0,
@@ -597,8 +684,61 @@ export async function crawlSeed(
     }
   }
 
+  // The departments hub — where a jurisdiction's professional staff units
+  // (Highway, Assessor, Building...) are listed. A separate nav item from
+  // "Boards & Committees", so it needs its own search; its page then goes
+  // through the same link sweep below, where guessBoard() recognizes each
+  // department link (kind 'department'). Not flagged isBoardsHub: that flag
+  // drives the "boards listed only in a menu" friction report, which is about
+  // boards. Skipped on a body page (a body's own page isn't a site root).
+  let departmentsHub: string | null = null;
+  let departmentsHubFoundOn = seedUrl;
+  if (!isBody) {
+    departmentsHub = findDepartmentsHubLink(seedUrl, html);
+    if (!departmentsHub && govPage) {
+      departmentsHub = findDepartmentsHubLink(govPage.url, govPage.html);
+      departmentsHubFoundOn = govPage.url;
+    }
+    if (departmentsHub && looksLikeAlertLink(departmentsHub)) departmentsHub = null;
+    console.log(departmentsHub ? `  found "departments" hub link: ${departmentsHub}` : `  no "departments" hub link found`);
+  }
+  if (departmentsHub) {
+    const deptIndexInserted = await insertCandidate(pool, {
+      jurisdictionId,
+      sourceBodyId,
+      crawlJobId,
+      foundOnUrl: departmentsHubFoundOn,
+      targetUrl: departmentsHub,
+      linkType: "index",
+      title: "Departments",
+      guessedBodyCategory: "department",
+      status: await reconcileIndex(pool, jurisdictionId, departmentsHub, "Departments", "department"),
+    });
+    if (deptIndexInserted) {
+      written++;
+      found.index++;
+      console.log(`    + index (departments hub) — ${departmentsHub}`);
+    }
+    if (!fetchedUrls.has(departmentsHub)) {
+      if (!isAllowedFetchHost(departmentsHub)) {
+        console.log(`  departments hub link is off this site's host, not fetching: ${departmentsHub}`);
+      } else {
+        const deptHtml = await politeFetch(departmentsHub, meta);
+        if (deptHtml) {
+          pages.push({ url: departmentsHub, html: deptHtml, depth: 0 });
+          fetchedUrls.add(departmentsHub);
+        } else {
+          console.warn(`  departments hub link found but failed to fetch: ${departmentsHub}`);
+        }
+      }
+    }
+  }
+
   // pages.length grows as we go (recursion queues more entries onto it) —
   // re-reading it each iteration is the point, this is a BFS over a queue.
+  // An HTML budget page already on file (from an earlier run) or seen this run
+  // supersedes any PDF budget: PDF links are ignored, no candidate or friction.
+  let htmlBudgetFound = await hasHtmlBudget(pool, jurisdictionId);
   for (let i = 0; i < pages.length; i++) {
     const page = pages[i];
 
@@ -642,11 +782,15 @@ export async function crawlSeed(
       // worth an extra fetch, but only for the rare link that already looks
       // like a budget link. See verifyBudgetPage.
       const budgetVerdict = isBudgetCandidate ? await verifyBudgetPage(hit.url, (u) => politeFetchWithType(u, meta)) : null;
-      const isBudget = budgetVerdict?.kind === "confirmed" || budgetVerdict?.kind === "pdf";
+      const isBudget = budgetVerdict?.kind === "confirmed" || (budgetVerdict?.kind === "pdf" && !htmlBudgetFound);
       const isCalendar = !kind && !boardGuess && !agendaMatch && !vendorMatch && !isBudget ? looksLikeCalendarLink(hit.url) : false;
       if (!kind && !boardGuess && !agendaMatch && !vendorMatch && !isBudget && !isCalendar) continue; // nothing recognizable about this link
       recognized++;
-      if (budgetVerdict?.kind === "pdf") await recordBudgetPdfFriction(pool, jurisdictionId, sourceBodyId, crawlJobId, hit.url);
+      if (budgetVerdict?.kind === "confirmed") {
+        htmlBudgetFound = true;
+        await resolveBudgetPdfFriction(pool, jurisdictionId);
+      }
+      if (budgetVerdict?.kind === "pdf" && isBudget) await recordBudgetPdfFriction(pool, jurisdictionId, sourceBodyId, crawlJobId, hit.url);
 
       // Collapse any $HOST/calendar/<filter-or-page> variant to the bare
       // $HOST/calendar/ index before it's stored — see canonicalizeCalendarLink.
@@ -703,6 +847,10 @@ export async function crawlSeed(
       // reconcileChannel — preferring whichever link's own handle names the
       // jurisdiction over an opaque ID. Likewise one candidate per vendor —
       // see reconcileVendor.
+      // A "Departments" index link found by the general sweep is a departments
+      // hub, not a boards & committees one — tag it so it's reconciled and
+      // displayed separately (see reconcileIndex / guessed_body_category).
+      const indexBodyCategory = linkType === "index" && isDepartmentsHubText(hit.text) ? "department" : null;
       const candidateStatus = platform
         ? await reconcileChannel(pool, jurisdictionId, targetUrl, jurisdictionName, platform)
         : vendorMatch
@@ -714,7 +862,7 @@ export async function crawlSeed(
               : linkType === "board" && guessedBodyName
                 ? await reconcileBoard(pool, jurisdictionId, targetUrl, guessedBodyName)
                 : linkType === "index"
-                  ? await reconcileIndex(pool, jurisdictionId, targetUrl, hit.text ?? null)
+                  ? await reconcileIndex(pool, jurisdictionId, targetUrl, hit.text ?? null, indexBodyCategory)
                   : "new";
 
       // Channel candidates don't care about the source page's anchor text —
@@ -740,6 +888,12 @@ export async function crawlSeed(
         guessedPlatform: platform,
         guessedKind: kind,
         guessedBodyName,
+        // A mayor's/council's own page is the jurisdiction's top-level office
+        // (chief_executive / official_elected), not a department or board.
+        guessedBodyCategory:
+          (guessedBodyName ? guessCoreBodyCategory(guessedBodyName) : null) ??
+          (boardGuess?.kind === "department" ? "department" : null) ??
+          indexBodyCategory,
         guessedJurisdictionName,
         guessedVendor: vendorMatch?.vendor,
         guessedFunction: vendorMatch?.function,
@@ -749,13 +903,15 @@ export async function crawlSeed(
       if (inserted) {
         written++;
         found[linkType]++;
+        const isDepartmentFind = linkType === "board" && boardGuess?.kind === "department";
+        if (isDepartmentFind) departmentsFound++;
         const label =
           linkType === "board"
-            ? `board "${guessedBodyName}"`
+            ? `${isDepartmentFind ? "department" : "board"} "${guessedBodyName}"`
             : linkType === "district"
               ? `district "${guessedJurisdictionName}"`
               : linkType === "index"
-                ? `index (boards/committees hub) — "${hit.text}"`
+                ? `index (${indexBodyCategory === "department" ? "departments" : "boards/committees"} hub) — "${hit.text}"`
                 : linkType === "channel"
                   ? `channel ${platform} (${kind})`
                   : linkType === "vendor"
@@ -823,7 +979,7 @@ export async function crawlSeed(
 
   const summary = Object.entries(found)
     .filter(([, n]) => n > 0)
-    .map(([type, n]) => `${n} ${type}`)
+    .map(([type, n]) => (type === "board" && departmentsFound > 0 ? `${n} board (${departmentsFound} department)` : `${n} ${type}`))
     .join(", ");
   console.log(`  ${seedUrl}: ${written} new candidate(s) — ${summary || "nothing new"}`);
   return written;

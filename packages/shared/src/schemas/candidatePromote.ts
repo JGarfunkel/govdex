@@ -16,7 +16,7 @@ import { CHANNEL_KINDS } from "../enums";
 export const candidatePromoteSchema = z.discriminatedUnion("promoteAs", [
   z.object({
     promoteAs: z.literal("channel"),
-    bodyId: z.string().uuid(),
+    bodyId: z.string().uuid().optional(), // omit = the jurisdiction's own channel
     kind: z.enum(CHANNEL_KINDS),
     platform: z.string().min(1).optional(),
   }),

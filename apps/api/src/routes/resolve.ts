@@ -54,7 +54,13 @@ resolveRouter.get("/resolve", async (req, res) => {
         }),
       );
 
-      return { ...j, bodies: bodiesWithDetail };
+      // Channels the jurisdiction owns itself (not any one body's).
+      const { rows: jurisdictionChannels } = await pool.query(
+        `select id, kind, status, platform, url from channels where jurisdiction_id = $1 and body_id is null order by kind`,
+        [j.id],
+      );
+
+      return { ...j, channels: jurisdictionChannels, bodies: bodiesWithDetail };
     }),
   );
 

@@ -22,8 +22,8 @@ const TYPE_LABELS: Record<string, string> = {
   index_in_menu_not_page: "Index buried in a menu instead of its own page",
   budget_only_pdf: "Budget is only published as a PDF, not an HTML page",
   website_com_tld: "Government site uses a .com domain",
-  crawler_blocked: "Bot-management challenge blocks this crawler",
-  crawler_blocked_secondary: "Bot-management challenge blocks this crawler on a secondary page",
+  crawler_blocked: "Site blocks this crawler (bot challenge or HTTP 401/403/429)",
+  crawler_blocked_secondary: "Site blocks this crawler on a secondary page (bot challenge or HTTP 401/403/429)",
 };
 
 // Public list of this jurisdiction's open friction (payload.frictions

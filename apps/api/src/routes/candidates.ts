@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { candidatePromoteSchema } from "@govdex/shared";
+import { candidatePromoteSchema, CORE_BODY_CATEGORIES } from "@govdex/shared";
 import { getPool } from "../db";
 import { authMiddleware } from "../auth";
 import { withUser } from "../withUser";
@@ -33,8 +33,8 @@ candidatesRouter.get("/candidates", authMiddleware, async (req, res) => {
         )
         and not (
           cl.link_type = 'channel' and exists (
-            select 1 from channels c join bodies b on b.id = c.body_id
-             where b.jurisdiction_id = cl.jurisdiction_id
+            select 1 from channels c
+             where c.jurisdiction_id = cl.jurisdiction_id
                and c.url = cl.target_url
           )
         )
@@ -69,24 +69,36 @@ candidatesRouter.post("/candidates/:id/promote", authMiddleware, async (req, res
         const allowed = await canEditField(user.id, "channels", null, candidate.jurisdiction_id);
         if (!allowed) throw Object.assign(new Error("Not permitted to create a channel here"), { status: 403 });
         await client.query(
-          `insert into channels (body_id, kind, status, platform, url, source_url)
-           values ($1, $2, 'present', $3, $4, $5)`,
-          [input.bodyId, input.kind, input.platform ?? candidate.guessed_platform, candidate.target_url, candidate.found_on_url],
+          `insert into channels (jurisdiction_id, body_id, kind, status, platform, url, source_url)
+           values ($1, $2, $3, 'present', $4, $5, $6)`,
+          // No bodyId = the jurisdiction's own channel (e.g. a village-wide Facebook page).
+          [candidate.jurisdiction_id, input.bodyId ?? null, input.kind, input.platform ?? candidate.guessed_platform, candidate.target_url, candidate.found_on_url],
         );
       } else if (input.promoteAs === "body") {
         const allowed = await canEditField(user.id, "bodies", null, input.jurisdictionId);
         if (!allowed) throw Object.assign(new Error("Not permitted to create a body here"), { status: 403 });
         const { rows: categoryRows } = await client.query("select id from body_categories where code = $1", [input.categoryCode]);
         if (!categoryRows[0]) throw Object.assign(new Error(`Unknown body category ${input.categoryCode}`), { status: 400 });
+        // A chief executive or elected governing body is a governmental
+        // top-level body: the jurisdiction page only lists chief_executive /
+        // is_governmental bodies in its top sections, so inserting these as
+        // is_governmental=false made a promoted "Mayor's Office" vanish.
+        const isGovernmental = CORE_BODY_CATEGORIES.includes(input.categoryCode as (typeof CORE_BODY_CATEGORIES)[number]);
         await client.query(
           `insert into bodies (jurisdiction_id, category_id, name, is_governmental, website, source_url)
-           values ($1, $2, $3, false, $4, $5)`,
-          [input.jurisdictionId, categoryRows[0].id, input.name, candidate.target_url, candidate.found_on_url],
+           values ($1, $2, $3, $4, $5, $6)`,
+          [input.jurisdictionId, categoryRows[0].id, input.name, isGovernmental, candidate.target_url, candidate.found_on_url],
         );
       } else if (input.promoteAs === "committeesUrl") {
         // link_type='index' — a "Boards & Committees" hub page, promoted onto
         // the body it's authoritative for rather than created as a body of
         // its own — see bodies.committees_url in schema.sql.
+        // A departments hub (guessed_body_category='department') is not a
+        // boards & committees page — there's no column for it yet, and writing
+        // it here would overwrite the body's real committees_url.
+        if (candidate.guessed_body_category === "department") {
+          throw Object.assign(new Error("A departments hub can't be promoted as a committees url"), { status: 400 });
+        }
         const allowed = await canEditField(user.id, "bodies", "committees_url", candidate.jurisdiction_id);
         if (!allowed) throw Object.assign(new Error("Not permitted to set this body's committees url"), { status: 403 });
         await client.query(`update bodies set committees_url = $1, source_url = $2 where id = $3`, [

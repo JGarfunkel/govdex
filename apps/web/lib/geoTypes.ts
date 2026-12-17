@@ -61,8 +61,8 @@ export interface BodyInfo {
 }
 
 // Where a scribe edit to this entity's website/email/channel glyphs should
-// write: its governing body when one exists (channels live there), else the
-// jurisdiction row itself (website only — jurisdictions has no email/channels).
+// write: its governing body when one exists, else the jurisdiction row itself.
+// Email/channel edits use EntityRef.channelEditTarget instead.
 export interface EditTarget {
   table: "bodies" | "jurisdictions";
   id: string;
@@ -82,6 +82,8 @@ export interface EntityRef {
   email: string | null;
   channels: ChannelInfo[];
   editTarget: EditTarget;
+  // Where an email/channel edit writes (see the API's EntityRef).
+  channelEditTarget: EditTarget;
   updatedAt: string;
   hasSevereFriction: boolean;
 }
@@ -131,6 +133,8 @@ export interface GeoPayload {
     policyUrl: string | null;
     budgetUrl: string | null;
     calendarUrl: string | null;
+    email: string | null;
+    channels: ChannelInfo[];
     hasActiveGovernment: boolean;
     hasSevereFriction: boolean;
     verification: string;
@@ -150,6 +154,8 @@ export interface GeoPayload {
   committeesLabel: string | null;
   advisoryBoards: BodyInfo[];
   advisoryBoardsSource: SourceLink | null;
+  departments: BodyInfo[];
+  departmentsSource: SourceLink | null;
   subdivisions: EntityRef[];
   subdivisionsSource: SourceLink | null;
   // Null hides the "Subdivisions" section entirely (e.g. city/town/village,

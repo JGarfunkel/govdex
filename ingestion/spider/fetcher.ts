@@ -97,7 +97,12 @@ const botProtectionChecked = new Set<string>();
 // while crawling (a hub page, a recursed board sub-page, an affiliated
 // vendor host, ...) is still worth recording, but it's a lesser friction:
 // the jurisdiction's core presence is still reachable.
-async function recordBotProtectionFinding(origin: string, blockedUrl: string, meta?: FetchMeta) {
+async function recordBotProtectionFinding(
+  origin: string,
+  blockedUrl: string,
+  meta?: FetchMeta,
+  block: { status: number; challenge: boolean; server: string | null } = { status: 403, challenge: true, server: null },
+) {
   if (!meta?.jurisdictionId) return;
   const isSeedPage = meta.isSeedPage ?? false;
   const patternType = isSeedPage ? "crawler_blocked" : "crawler_blocked_secondary";
@@ -105,9 +110,10 @@ async function recordBotProtectionFinding(origin: string, blockedUrl: string, me
   if (botProtectionChecked.has(checkedKey)) return;
   botProtectionChecked.add(checkedKey);
 
+  const what = block.challenge ? "Bot-management challenge" : `HTTP ${block.status} refusal`;
   const summary = isSeedPage
-    ? `Bot-management challenge at ${origin} blocks ${USER_AGENT} even though robots.txt permits it`
-    : `Bot-management challenge at ${origin} blocks ${USER_AGENT} on a secondary page even though robots.txt permits it`;
+    ? `${what} at ${origin} blocks ${USER_AGENT} even though robots.txt permits it`
+    : `${what} at ${origin} blocks ${USER_AGENT} on a secondary page even though robots.txt permits it`;
 
   try {
     await getPool().query(
@@ -122,7 +128,7 @@ async function recordBotProtectionFinding(origin: string, blockedUrl: string, me
         patternType,
         origin,
         summary,
-        `First observed blocking: ${blockedUrl}`,
+        `First observed blocking: ${blockedUrl} (HTTP ${block.status}${block.challenge ? ", cf-mitigated: challenge" : ""}${block.server ? `, server: ${block.server}` : ""})`,
       ],
     );
   } catch (err) {
@@ -165,9 +171,15 @@ async function fetchRaw(url: string, meta?: FetchMeta): Promise<{ contentType: s
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
     if (!res.ok) {
+      const server = res.headers.get("server");
       if (isBotChallenge(res)) {
         console.warn(`  fetch ${url} intercepted by bot-management challenge (${res.status}), skipping`);
-        await recordBotProtectionFinding(parsed.origin, url, meta);
+        await recordBotProtectionFinding(parsed.origin, url, meta, { status: res.status, challenge: true, server });
+      } else if (res.status === 401 || res.status === 403 || res.status === 429) {
+        // WAFs other than Cloudflare (Akamai, UA filters, ...) refuse with a
+        // bare status and no challenge header; still a block of this crawler.
+        console.warn(`  fetch ${url} returned ${res.status} ${res.statusText}, skipping`);
+        await recordBotProtectionFinding(parsed.origin, url, meta, { status: res.status, challenge: false, server });
       } else {
         console.warn(`  fetch ${url} returned ${res.status} ${res.statusText}, skipping`);
       }

@@ -23,6 +23,7 @@ import { assertR2Ready } from "@govdex/storage";
 import { crawlSeed } from "./crawlSeed";
 import { pruneDeadCandidates } from "./pruneDeadCandidates";
 import { extractBodyById } from "../extract/run";
+import { requestRevalidate } from "../../apps/api/src/lib/revalidate";
 
 const POLL_MS = Number(process.env.CRAWL_WORKER_POLL_MS ?? 10_000);
 // A website-edit-triggered crawl follows the "Boards & Committees" hub one
@@ -91,6 +92,9 @@ async function runJob(pool: ReturnType<typeof getPool>, job: QueuedJob): Promise
         }
       }
     }
+    // Expire Next's cached pages BEFORE flipping to 'done': the UI polls for
+    // 'done' and then refreshes, so the cache must already be stale by then.
+    await requestRevalidate();
     await pool.query(`update crawl_jobs set status = 'done', phase = null, analysis_note = $2, finished_at = now() where id = $1`, [
       job.id,
       note,
@@ -103,6 +107,7 @@ async function runJob(pool: ReturnType<typeof getPool>, job: QueuedJob): Promise
       message.slice(0, 2000),
     ]);
     console.error(`[crawl-jobs] ${job.id} failed: ${message}`);
+    await requestRevalidate(); // a failed crawl may still have written candidates
   }
 }
 

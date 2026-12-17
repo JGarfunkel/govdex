@@ -12,7 +12,12 @@ export const proposeRouter = Router();
 // Walk a row to its owning jurisdiction, mirroring row_jurisdiction() in
 // schema.sql, for tables the app needs to check pre-write (before the row
 // necessarily exists yet, so the DB-side JSONB version doesn't apply for inserts).
-async function rowJurisdiction(client: PoolClient, tableName: string, diff: Record<string, unknown>): Promise<string | null> {
+async function rowJurisdiction(
+  client: PoolClient,
+  tableName: string,
+  diff: Record<string, unknown>,
+  recordId: string,
+): Promise<string | null> {
   switch (tableName) {
     case "jurisdictions":
       return null; // the row IS the jurisdiction; can_edit_field treats jurisdiction-anchored tables via jurisdiction id itself when needed
@@ -21,8 +26,22 @@ async function rowJurisdiction(client: PoolClient, tableName: string, diff: Reco
       return (diff.jurisdiction_id as string) ?? null;
     case "adoptions":
       return (diff.jurisdiction_id as string) ?? null;
-    case "seats":
     case "channels": {
+      // A channel belongs to a body (body_id) or straight to a jurisdiction
+      // (body_id null) — see channels in schema.sql. Prefer the body's own
+      // jurisdiction over a client-supplied jurisdiction_id (the composite FK
+      // would reject a mismatch anyway); an update names neither, so fall back
+      // to the existing row.
+      const bodyId = diff.body_id as string | undefined;
+      if (bodyId) {
+        const { rows } = await client.query("select jurisdiction_id from bodies where id = $1", [bodyId]);
+        return rows[0]?.jurisdiction_id ?? null;
+      }
+      if (typeof diff.jurisdiction_id === "string") return diff.jurisdiction_id;
+      const { rows } = await client.query("select jurisdiction_id from channels where id = $1", [recordId]);
+      return rows[0]?.jurisdiction_id ?? null;
+    }
+    case "seats": {
       const bodyId = diff.body_id as string | undefined;
       if (!bodyId) return null;
       const { rows } = await client.query("select jurisdiction_id from bodies where id = $1", [bodyId]);
@@ -58,7 +77,7 @@ proposeRouter.post("/propose", authMiddleware, async (req, res) => {
 
   try {
     const result = await withUser(user.id, async (client) => {
-      const jurisdictionId = tableName === "jurisdictions" ? recordId : await rowJurisdiction(client, tableName, diff);
+      const jurisdictionId = tableName === "jurisdictions" ? recordId : await rowJurisdiction(client, tableName, diff, recordId);
 
       for (const column of Object.keys(diff)) {
         const allowed = await canEditField(user.id, tableName, column, jurisdictionId);

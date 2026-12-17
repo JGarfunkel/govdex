@@ -99,7 +99,9 @@ export async function verifyBudgetPage(
   if (contentType.includes("pdf")) return { kind: "pdf" };
   if (!html) return { kind: "rejected" }; // fetch failed or returned non-HTML, non-PDF content
 
-  const title = /<title[^>]*>([^<]*)<\/title>/i.exec(html)?.[1]?.trim() ?? "";
+  const fullTitle = /<title[^>]*>([^<]*)<\/title>/i.exec(html)?.[1]?.trim() ?? "";
+  // Drop a trailing site-name suffix ("Budget | Boston.gov", "Budget - City of X").
+  const title = fullTitle.split(/\s+[|–—-]\s+/)[0].trim();
   if (BUDGET_TITLE_SHAPE_RE.test(title)) return { kind: "confirmed" };
   if (title.includes(String(new Date().getFullYear()))) return { kind: "confirmed" };
   return { kind: "rejected" };

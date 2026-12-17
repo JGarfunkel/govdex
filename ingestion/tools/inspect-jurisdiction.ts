@@ -64,15 +64,14 @@ async function main() {
       }
     }
 
-    const bodyIds = bodies.map((b) => b.id);
-    if (bodyIds.length) {
+    {
       const { rows: channels } = await pool.query(
-        `select b.name as body_name, c.kind, c.status, c.platform, c.url
+        `select coalesce(b.name, '(jurisdiction)') as body_name, c.kind, c.status, c.platform, c.url
            from channels c
-           join bodies b on b.id = c.body_id
-          where c.body_id = any($1)
-          order by b.name, c.kind`,
-        [bodyIds],
+           left join bodies b on b.id = c.body_id
+          where c.jurisdiction_id = $1
+          order by b.name nulls first, c.kind`,
+        [j.id],
       );
       if (channels.length) {
         console.log(`  channels (${channels.length}):`);
